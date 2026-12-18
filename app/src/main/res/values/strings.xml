@@ -1,0 +1,19 @@
+<resources>
+    <string name="app_name">Deer Scents</string>
+    <string name="brand_name">DEER SCENTS</string>
+    <string name="brand_tagline">Luxury Perfumery &amp; Gaming Atelier • Pakistan</string>
+    <string name="nav_home">Home</string>
+    <string name="nav_shop">Shop</string>
+    <string name="nav_games">Games</string>
+    <string name="nav_coins">Deer Coins</string>
+    <string name="nav_profile">Profile</string>
+    <string name="shop_on_whatsapp">SHOP ON WHATSAPP</string>
+    <string name="whatsapp_catalog_url">https://wa.me/c/923153858444</string>
+    <string name="whatsapp_phone_display">+92 315 3858444</string>
+    <string name="sign_in_google">Sign in with Google</string>
+    <string name="add_to_cart">Add to Cart</string>
+    <string name="buy_now">Buy Now</string>
+    <string name="price_pending_admin">Price pending Admin update</string>
+    <string name="stock_pending_admin">Availability via Admin / WhatsApp</string>
+    <string name="whatsapp_sync_notice">WhatsApp orders open directly in WhatsApp Business and are not automatically synced inside the app.</string>
+</resources>

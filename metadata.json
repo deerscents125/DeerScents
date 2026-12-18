@@ -1,0 +1,6 @@
+{
+  "name": "Deer Scents",
+  "description": "Luxury perfume shopping, playable arcade games, Deer Coins rewards, WhatsApp Business catalog integration, and admin dashboard for DEER SCENTS.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

@@ -1,0 +1,655 @@
+{
+  "entities": {
+    "AdminUser": {
+      "title": "AdminUser",
+      "description": "Authorized administrator registry document with role & section permissions",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "email": { "type": "string" },
+        "roleLabel": { "type": "string" },
+        "permissions": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "email", "createdAt"]
+    },
+    "BootstrapStatus": {
+      "title": "BootstrapStatus",
+      "description": "Non-PII lock document indicating whether initial Super Admin ownership has been claimed",
+      "type": "object",
+      "properties": {
+        "claimed": { "type": "boolean" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["claimed", "updatedAt"]
+    },
+    "SuperAdminRecord": {
+      "title": "SuperAdminRecord",
+      "description": "Immutable initial Super Admin ownership record without hardcoded credentials",
+      "type": "object",
+      "properties": {
+        "superAdminUid": { "type": "string" },
+        "email": { "type": "string" },
+        "roleLabel": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["superAdminUid", "email", "roleLabel", "createdAt"]
+    },
+    "WalletDirectoryEntry": {
+      "title": "WalletDirectoryEntry",
+      "description": "Non-PII wallet directory entry for P2P recipient lookup by userId or referralCode",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "displayName": { "type": "string" },
+        "referralCode": { "type": "string" },
+        "walletFrozen": { "type": "boolean" },
+        "accountRestricted": { "type": "boolean" },
+        "vipLevel": { "type": "string" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "displayName", "referralCode", "walletFrozen", "accountRestricted", "vipLevel", "updatedAt"]
+    },
+    "ProductCategory": {
+      "title": "ProductCategory",
+      "description": "Perfume catalog category managed by admin",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string" },
+        "description": { "type": "string" },
+        "sortOrder": { "type": "integer" },
+        "active": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["name", "sortOrder", "active", "createdAt", "updatedAt"]
+    },
+    "Product": {
+      "title": "Product",
+      "description": "Deer Scents luxury perfume catalog item managed dynamically by admin",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string" },
+        "subtitle": { "type": "string" },
+        "description": { "type": "string" },
+        "category": { "type": "string" },
+        "bottleSize": { "type": "string" },
+        "sizeOptions": { "type": "array" },
+        "fragranceNotes": { "type": "array" },
+        "pricePkr": { "type": "integer" },
+        "salePricePkr": { "type": "integer" },
+        "stockCount": { "type": "integer" },
+        "imageKey": { "type": "string" },
+        "imageUrl": { "type": "string" },
+        "imageUrls": { "type": "array" },
+        "featured": { "type": "boolean" },
+        "newArrival": { "type": "boolean" },
+        "bestSeller": { "type": "boolean" },
+        "archived": { "type": "boolean" },
+        "offerTag": { "type": "string" },
+        "ratingAvg": { "type": "number" },
+        "reviewCount": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "name", "subtitle", "description", "category", "bottleSize",
+        "sizeOptions", "fragranceNotes", "imageKey", "featured",
+        "newArrival", "bestSeller", "ratingAvg", "reviewCount",
+        "createdAt", "updatedAt"
+      ]
+    },
+    "ProductReview": {
+      "title": "ProductReview",
+      "description": "Customer review for a perfume product",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "userName": { "type": "string" },
+        "rating": { "type": "integer" },
+        "comment": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "userName", "rating", "comment", "createdAt", "updatedAt"]
+    },
+    "SpecialOffer": {
+      "title": "SpecialOffer",
+      "description": "Promotional offer banner configured by admin",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string" },
+        "subtitle": { "type": "string" },
+        "badgeText": { "type": "string" },
+        "promoCode": { "type": "string" },
+        "discountPercent": { "type": "integer" },
+        "active": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["title", "subtitle", "badgeText", "active", "createdAt", "updatedAt"]
+    },
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Private customer account profile, separated Purchased & Promotional Reward Deer Coin balances, VIP tier, and governance flags",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "displayName": { "type": "string" },
+        "email": { "type": "string" },
+        "phone": { "type": "string" },
+        "shippingAddress": { "type": "string" },
+        "deerCoins": { "type": "integer" },
+        "purchasedCoins": { "type": "integer" },
+        "rewardCoins": { "type": "integer" },
+        "totalCoinsEarned": { "type": "integer" },
+        "totalPurchasedCoins": { "type": "integer" },
+        "totalRedeemedCoins": { "type": "integer" },
+        "eligibleGiftCoins": { "type": "integer" },
+        "dailyCoinsEarned": { "type": "integer" },
+        "dailyCoinsDate": { "type": "string" },
+        "gamesPlayed": { "type": "integer" },
+        "totalPlaytimeSec": { "type": "integer" },
+        "wishlistIds": { "type": "array" },
+        "lastDailyCheckIn": { "type": "string" },
+        "lastAwardedStageKey": { "type": "string" },
+        "lastClaimedRewardKey": { "type": "string" },
+        "lastTransferId": { "type": "string" },
+        "lastWeeklyClaimKey": { "type": "string" },
+        "referralCode": { "type": "string" },
+        "referredByUid": { "type": "string" },
+        "referralClaimed": { "type": "boolean" },
+        "walletFrozen": { "type": "boolean" },
+        "accountRestricted": { "type": "boolean" },
+        "restrictionReason": { "type": "string" },
+        "suspiciousFlag": { "type": "boolean" },
+        "suspiciousReason": { "type": "string" },
+        "vipLevel": { "type": "string" },
+        "transfersSentToday": { "type": "integer" },
+        "transfersAmountToday": { "type": "integer" },
+        "transfersDate": { "type": "string" },
+        "megaDeerChampionUnlocked": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "userId", "displayName", "deerCoins", "totalCoinsEarned",
+        "gamesPlayed", "wishlistIds", "createdAt", "updatedAt"
+      ]
+    },
+    "RewardClaim": {
+      "title": "RewardClaim",
+      "description": "Immutable idempotency claim lock preventing duplicate promotional Deer Coin awards",
+      "type": "object",
+      "properties": {
+        "claimType": { "type": "string" },
+        "coinsAwarded": { "type": "integer" },
+        "referenceId": { "type": "string" },
+        "claimedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["claimType", "coinsAwarded", "claimedAt"]
+    },
+    "CartItem": {
+      "title": "CartItem",
+      "description": "Item in user's shopping cart",
+      "type": "object",
+      "properties": {
+        "productId": { "type": "string" },
+        "productName": { "type": "string" },
+        "bottleSize": { "type": "string" },
+        "pricePkr": { "type": "integer" },
+        "quantity": { "type": "integer" },
+        "imageKey": { "type": "string" },
+        "imageUrl": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["productId", "productName", "bottleSize", "pricePkr", "quantity", "imageKey", "createdAt", "updatedAt"]
+    },
+    "GameStat": {
+      "title": "GameStat",
+      "description": "User progress across up to 1,000 stages, high scores, playtime, and achievements per game",
+      "type": "object",
+      "properties": {
+        "gameId": { "type": "string" },
+        "highScore": { "type": "integer" },
+        "unlockedStage": { "type": "integer" },
+        "completedStages": { "type": "integer" },
+        "playsCount": { "type": "integer" },
+        "totalPlaytimeSec": { "type": "integer" },
+        "dailyMissionCompletedDate": { "type": "string" },
+        "totalCoinsFromGame": { "type": "integer" },
+        "achievements": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["gameId", "highScore", "unlockedStage", "playsCount", "totalCoinsFromGame", "createdAt", "updatedAt"]
+    },
+    "CoinTransaction": {
+      "title": "CoinTransaction",
+      "description": "Immutable Deer Coins ledger entry tracking EARN, REDEEM, PURCHASE, TRANSFER_IN, TRANSFER_OUT, and ADMIN_ADJUST",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string" },
+        "amount": { "type": "integer" },
+        "txType": { "type": "string", "enum": ["EARN", "REDEEM", "PURCHASE", "TRANSFER_IN", "TRANSFER_OUT", "ADMIN_ADJUST"] },
+        "coinType": { "type": "string", "enum": ["REWARD", "PURCHASED"] },
+        "source": { "type": "string" },
+        "referenceId": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["title", "amount", "txType", "source", "createdAt"]
+    },
+    "CoinPackage": {
+      "title": "CoinPackage",
+      "description": "Admin-configured PKR to Deer Coin bundle (Rs. 100 / 500 / 1,000 / 5,000)",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string" },
+        "pricePkr": { "type": "integer" },
+        "coinsAmount": { "type": "integer" },
+        "bonusCoins": { "type": "integer" },
+        "badgeText": { "type": "string" },
+        "sortOrder": { "type": "integer" },
+        "active": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["title", "pricePkr", "coinsAmount", "bonusCoins", "sortOrder", "active", "createdAt", "updatedAt"]
+    },
+    "CoinPurchaseRequest": {
+      "title": "CoinPurchaseRequest",
+      "description": "Server-verified payment intent for JazzCash/Easypaisa coin package purchase",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "userName": { "type": "string" },
+        "packageId": { "type": "string" },
+        "packageTitle": { "type": "string" },
+        "provider": { "type": "string", "enum": ["JAZZCASH", "EASYPAISA"] },
+        "amountPkr": { "type": "integer" },
+        "coinsRequested": { "type": "integer" },
+        "idempotencyKey": { "type": "string" },
+        "providerReference": { "type": "string" },
+        "status": { "type": "string", "enum": ["pending_server_verification", "verified_credited", "rejected", "cancelled"] },
+        "verificationNote": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "userName", "packageId", "packageTitle", "provider", "amountPkr", "coinsRequested", "idempotencyKey", "status", "createdAt", "updatedAt"]
+    },
+    "CoinTransfer": {
+      "title": "CoinTransfer",
+      "description": "Atomic user-to-user Deer Coin transfer record with fraud and dispute tracking",
+      "type": "object",
+      "properties": {
+        "senderUid": { "type": "string" },
+        "senderName": { "type": "string" },
+        "recipientUid": { "type": "string" },
+        "recipientName": { "type": "string" },
+        "coinType": { "type": "string", "enum": ["PURCHASED", "REWARD"] },
+        "amount": { "type": "integer" },
+        "note": { "type": "string" },
+        "idempotencyKey": { "type": "string" },
+        "status": { "type": "string", "enum": ["completed", "reversed", "flagged"] },
+        "suspiciousFlag": { "type": "boolean" },
+        "suspiciousReason": { "type": "string" },
+        "disputeStatus": { "type": "string", "enum": ["none", "open", "resolved"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["senderUid", "senderName", "recipientUid", "recipientName", "coinType", "amount", "idempotencyKey", "status", "suspiciousFlag", "disputeStatus", "createdAt", "updatedAt"]
+    },
+    "RewardCatalogItem": {
+      "title": "RewardCatalogItem",
+      "description": "Redeemable Deer Scents reward catalog item",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string" },
+        "description": { "type": "string" },
+        "rewardType": { "type": "string", "enum": ["PERFUME_DISCOUNT", "FREE_DELIVERY", "SPECIAL_PERFUME_GIFT", "SHOPPING_VOUCHER", "VIP_REWARD"] },
+        "coinsCost": { "type": "integer" },
+        "discountPkr": { "type": "integer" },
+        "minVipLevel": { "type": "string" },
+        "stockCount": { "type": "integer" },
+        "active": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["title", "description", "rewardType", "coinsCost", "minVipLevel", "stockCount", "active", "createdAt", "updatedAt"]
+    },
+    "DiscountCoupon": {
+      "title": "DiscountCoupon",
+      "description": "Admin-managed Deer Scents discount coupon",
+      "type": "object",
+      "properties": {
+        "code": { "type": "string" },
+        "title": { "type": "string" },
+        "discountPkr": { "type": "integer" },
+        "discountPercent": { "type": "integer" },
+        "minOrderPkr": { "type": "integer" },
+        "maxUses": { "type": "integer" },
+        "usedCount": { "type": "integer" },
+        "active": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["code", "title", "discountPkr", "discountPercent", "minOrderPkr", "maxUses", "usedCount", "active", "createdAt", "updatedAt"]
+    },
+    "RewardRedemption": {
+      "title": "RewardRedemption",
+      "description": "User redemption of promotional reward coins for perfume discounts, vouchers, free delivery, or gifts",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "userName": { "type": "string" },
+        "rewardId": { "type": "string" },
+        "rewardTitle": { "type": "string" },
+        "rewardType": { "type": "string" },
+        "coinsSpent": { "type": "integer" },
+        "voucherCode": { "type": "string" },
+        "shippingAddress": { "type": "string" },
+        "status": { "type": "string", "enum": ["pending", "fulfilled", "cancelled"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "userName", "rewardId", "rewardTitle", "rewardType", "coinsSpent", "voucherCode", "status", "createdAt", "updatedAt"]
+    },
+    "SuspiciousActivityReport": {
+      "title": "SuspiciousActivityReport",
+      "description": "Automated or admin-flagged suspicious coin wallet activity",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "userName": { "type": "string" },
+        "category": { "type": "string" },
+        "severity": { "type": "string", "enum": ["LOW", "MEDIUM", "HIGH"] },
+        "details": { "type": "string" },
+        "relatedDocId": { "type": "string" },
+        "status": { "type": "string", "enum": ["open", "reviewed", "dismissed", "actioned"] },
+        "resolutionNote": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "userName", "category", "severity", "details", "status", "createdAt", "updatedAt"]
+    },
+    "WalletDispute": {
+      "title": "WalletDispute",
+      "description": "Transfer or wallet dispute ticket managed by Super Admin",
+      "type": "object",
+      "properties": {
+        "transferId": { "type": "string" },
+        "reporterUid": { "type": "string" },
+        "reporterName": { "type": "string" },
+        "counterPartyUid": { "type": "string" },
+        "amount": { "type": "integer" },
+        "coinType": { "type": "string" },
+        "reason": { "type": "string" },
+        "status": { "type": "string", "enum": ["open", "resolved_upheld", "resolved_reversed", "dismissed"] },
+        "adminResolutionNote": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["transferId", "reporterUid", "reporterName", "counterPartyUid", "amount", "coinType", "reason", "status", "createdAt", "updatedAt"]
+    },
+    "Order": {
+      "title": "Order",
+      "description": "Customer perfume order placed in-app",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "customerName": { "type": "string" },
+        "customerPhone": { "type": "string" },
+        "shippingAddress": { "type": "string" },
+        "itemsSummary": { "type": "string" },
+        "itemCount": { "type": "integer" },
+        "subtotalPkr": { "type": "integer" },
+        "coinsRedeemed": { "type": "integer" },
+        "discountPkr": { "type": "integer" },
+        "totalPkr": { "type": "integer" },
+        "status": { "type": "string", "enum": ["pending", "confirmed", "processing", "shipped", "dispatched", "delivered", "cancelled"] },
+        "paymentStatus": { "type": "string", "enum": ["Pending", "Cash on Delivery", "Paid", "Refunded"] },
+        "channel": { "type": "string", "enum": ["IN_APP", "WHATSAPP_ASSIST"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "userId", "customerName", "customerPhone", "shippingAddress",
+        "itemsSummary", "itemCount", "subtotalPkr", "coinsRedeemed",
+        "discountPkr", "totalPkr", "status", "channel", "createdAt", "updatedAt"
+      ]
+    },
+    "GiftRedemption": {
+      "title": "GiftRedemption",
+      "description": "5,000 qualifying game reward Deer Coins Mega Deer Champion redemption request",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "customerName": { "type": "string" },
+        "customerPhone": { "type": "string" },
+        "shippingAddress": { "type": "string" },
+        "perfumeId": { "type": "string" },
+        "perfumeName": { "type": "string" },
+        "coinsSpent": { "type": "integer" },
+        "status": { "type": "string", "enum": ["pending", "approved", "shipped", "delivered", "rejected"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "userId", "customerName", "customerPhone", "shippingAddress",
+        "perfumeId", "perfumeName", "coinsSpent", "status", "createdAt", "updatedAt"
+      ]
+    },
+    "GameConfig": {
+      "title": "GameConfig",
+      "description": "Admin-managed configuration for each game",
+      "type": "object",
+      "properties": {
+        "gameId": { "type": "string" },
+        "enabled": { "type": "boolean" },
+        "difficultyMultiplier": { "type": "number" },
+        "baseCoinReward": { "type": "integer" },
+        "dailyMissionText": { "type": "string" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["gameId", "enabled", "difficultyMultiplier", "baseCoinReward", "dailyMissionText", "updatedAt"]
+    },
+    "Tournament": {
+      "title": "Tournament",
+      "description": "Admin-managed championship tournament event",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string" },
+        "gameId": { "type": "string" },
+        "targetStage": { "type": "integer" },
+        "prizeDescription": { "type": "string" },
+        "active": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["title", "gameId", "targetStage", "prizeDescription", "active", "createdAt", "updatedAt"]
+    },
+    "AppSettings": {
+      "title": "AppSettings",
+      "description": "Admin-managed Master Control switches, Deer Coin reward configuration, AdMob Control Center, and shop branding settings",
+      "type": "object",
+      "properties": {
+        "bannerEnabled": { "type": "boolean" },
+        "interstitialEnabled": { "type": "boolean" },
+        "rewardedEnabled": { "type": "boolean" },
+        "interstitialFrequency": { "type": "integer" },
+        "dailyCoinCap": { "type": "integer" },
+        "adMobAppId": { "type": "string" },
+        "bannerAdUnitId": { "type": "string" },
+        "interstitialAdUnitId": { "type": "string" },
+        "rewardedAdUnitId": { "type": "string" },
+        "testMode": { "type": "boolean" },
+        "liveAdsVerified": { "type": "boolean" },
+        "giftPerfumeId": { "type": "string" },
+        "giftPerfumeName": { "type": "string" },
+        "giftCoinThreshold": { "type": "integer" },
+        "whatsappCatalogUrl": { "type": "string" },
+        "supportPhone": { "type": "string" },
+        "shopAnnouncement": { "type": "string" },
+        "coinEarningEnabled": { "type": "boolean" },
+        "coinBuyingEnabled": { "type": "boolean" },
+        "coinTransfersEnabled": { "type": "boolean" },
+        "allowRewardCoinTransfers": { "type": "boolean" },
+        "allowPurchasedCoinTransfers": { "type": "boolean" },
+        "coinRedemptionEnabled": { "type": "boolean" },
+        "cashWithdrawalEnabled": { "type": "boolean" },
+        "jazzCashMerchantApproved": { "type": "boolean" },
+        "easypaisaMerchantApproved": { "type": "boolean" },
+        "serverPaymentVerifierConfigured": { "type": "boolean" },
+        "coinValuePkr": { "type": "integer" },
+        "dailyLoginRewardCoins": { "type": "integer" },
+        "challengeWinRewardCoins": { "type": "integer" },
+        "weeklyCompetitionRewardCoins": { "type": "integer" },
+        "perfumePurchaseRewardCoins": { "type": "integer" },
+        "specialEventRewardCoins": { "type": "integer" },
+        "specialEventTitle": { "type": "string" },
+        "specialEventActive": { "type": "boolean" },
+        "referralRewardCoins": { "type": "integer" },
+        "dailyTransferLimitCoins": { "type": "integer" },
+        "maxSingleTransferCoins": { "type": "integer" },
+        "maxTransfersPerDay": { "type": "integer" },
+        "vipSilverThreshold": { "type": "integer" },
+        "vipGoldThreshold": { "type": "integer" },
+        "vipPlatinumThreshold": { "type": "integer" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["bannerEnabled", "interstitialEnabled", "rewardedEnabled", "interstitialFrequency", "dailyCoinCap", "updatedAt"]
+    },
+    "LudoRoom": {
+      "title": "LudoRoom",
+      "description": "Real-time online multiplayer Ludo room state",
+      "type": "object",
+      "properties": {
+        "roomCode": { "type": "string" },
+        "hostUserId": { "type": "string" },
+        "status": { "type": "string", "enum": ["waiting", "playing", "finished"] },
+        "privateRoom": { "type": "boolean" },
+        "maxPlayers": { "type": "integer" },
+        "playerUids": { "type": "array" },
+        "playerNames": { "type": "array" },
+        "turnIndex": { "type": "integer" },
+        "diceValue": { "type": "integer" },
+        "hasRolled": { "type": "boolean" },
+        "tokens": { "type": "array" },
+        "lastMoveText": { "type": "string" },
+        "winnerUid": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "roomCode", "hostUserId", "status", "privateRoom", "maxPlayers",
+        "playerUids", "playerNames", "turnIndex", "diceValue", "hasRolled",
+        "tokens", "lastMoveText", "createdAt", "updatedAt"
+      ]
+    },
+    "LeaderboardEntry": {
+      "title": "LeaderboardEntry",
+      "description": "Public non-PII player ranking entry",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "displayName": { "type": "string" },
+        "totalScore": { "type": "integer" },
+        "totalStagesCleared": { "type": "integer" },
+        "gamesPlayed": { "type": "integer" },
+        "totalPlaytimeSec": { "type": "integer" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "displayName", "totalScore", "totalStagesCleared", "gamesPlayed", "totalPlaytimeSec", "updatedAt"]
+    },
+    "AdminAuditLog": {
+      "title": "AdminAuditLog",
+      "description": "Immutable admin action audit log",
+      "type": "object",
+      "properties": {
+        "adminUid": { "type": "string" },
+        "adminEmail": { "type": "string" },
+        "action": { "type": "string" },
+        "targetPath": { "type": "string" },
+        "details": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["adminUid", "adminEmail", "action", "targetPath", "details", "createdAt"]
+    },
+    "StageCompletion": {
+      "title": "StageCompletion",
+      "description": "Immutable first-time stage completion proof awarding Deer Coins per unique stage",
+      "type": "object",
+      "properties": {
+        "gameId": { "type": "string" },
+        "stageNumber": { "type": "integer" },
+        "coinsAwarded": { "type": "integer" },
+        "completedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["gameId", "stageNumber", "coinsAwarded", "completedAt"]
+    },
+    "OwnerPinMeta": {
+      "title": "OwnerPinMeta",
+      "description": "Server-side KDF salt and rate-limit / lockout state for owner admin PIN verification",
+      "type": "object",
+      "properties": {
+        "initialized": { "type": "boolean" },
+        "kdfSalt": { "type": "string" },
+        "attemptCount": { "type": "integer" },
+        "failedAttempts": { "type": "integer" },
+        "lastAttemptAt": { "type": "string", "format": "date-time" },
+        "lockedUntil": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["initialized", "kdfSalt", "attemptCount", "failedAttempts", "updatedAt"]
+    },
+    "AdminSessionState": {
+      "title": "AdminSessionState",
+      "description": "Server-verified unlocked admin session created only after matching SHA-256 PIN proof",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "sessionNonce": { "type": "integer" },
+        "unlocked": { "type": "boolean" },
+        "verifierProof": { "type": "string" },
+        "expiresAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "sessionNonce", "unlocked", "verifierProof", "expiresAt", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/admins/{userId}": { "schema": { "$ref": "#/entities/AdminUser" }, "description": "Admin authorization documents" },
+    "/adminSecurity/bootstrap_status": { "schema": { "$ref": "#/entities/BootstrapStatus" }, "description": "Non-PII initial Super Admin claim status" },
+    "/adminSecurity/super_admin": { "schema": { "$ref": "#/entities/SuperAdminRecord" }, "description": "Immutable Super Admin record" },
+    "/adminSecurity/owner_meta": { "schema": { "$ref": "#/entities/OwnerPinMeta" }, "description": "Owner PIN salt and rate-limiting metadata" },
+    "/adminSessions/{userId}": { "schema": { "$ref": "#/entities/AdminSessionState" }, "description": "Unlocked owner admin sessions" },
+    "/walletDirectory/{userId}": { "schema": { "$ref": "#/entities/WalletDirectoryEntry" }, "description": "Non-PII recipient lookup directory for user-to-user coin transfers" },
+    "/categories/{categoryId}": { "schema": { "$ref": "#/entities/ProductCategory" }, "description": "Perfume categories" },
+    "/products/{productId}": { "schema": { "$ref": "#/entities/Product" }, "description": "Dynamic luxury perfume catalog" },
+    "/products/{productId}/reviews/{reviewId}": { "schema": { "$ref": "#/entities/ProductReview" }, "description": "Customer reviews" },
+    "/offers/{offerId}": { "schema": { "$ref": "#/entities/SpecialOffer" }, "description": "Special promotional offers" },
+    "/tournaments/{tournamentId}": { "schema": { "$ref": "#/entities/Tournament" }, "description": "Championship tournaments" },
+    "/users/{userId}": { "schema": { "$ref": "#/entities/UserProfile" }, "description": "Customer accounts and Deer Coins wallet" },
+    "/users/{userId}/cart/{cartItemId}": { "schema": { "$ref": "#/entities/CartItem" }, "description": "Persistent shopping cart" },
+    "/users/{userId}/gameStats/{gameId}": { "schema": { "$ref": "#/entities/GameStat" }, "description": "Per-game progress across 1,000 stages" },
+    "/users/{userId}/stageCompletions/{stageKey}": { "schema": { "$ref": "#/entities/StageCompletion" }, "description": "Immutable first-time completion lock preventing duplicate stage coin awards" },
+    "/users/{userId}/rewardClaims/{claimId}": { "schema": { "$ref": "#/entities/RewardClaim" }, "description": "Immutable duplicate-prevention ledger for non-stage promotional rewards" },
+    "/users/{userId}/coinTransactions/{txId}": { "schema": { "$ref": "#/entities/CoinTransaction" }, "description": "Immutable Deer Coins ledger" },
+    "/coinPackages/{packageId}": { "schema": { "$ref": "#/entities/CoinPackage" }, "description": "Admin-managed Deer Coin shop packages" },
+    "/coinPurchaseRequests/{requestId}": { "schema": { "$ref": "#/entities/CoinPurchaseRequest" }, "description": "Server-verified JazzCash/Easypaisa purchase intents" },
+    "/coinTransfers/{transferId}": { "schema": { "$ref": "#/entities/CoinTransfer" }, "description": "User-to-user Deer Coin transfers" },
+    "/rewardCatalog/{rewardId}": { "schema": { "$ref": "#/entities/RewardCatalogItem" }, "description": "Redeemable Deer Scents rewards" },
+    "/discountCoupons/{couponId}": { "schema": { "$ref": "#/entities/DiscountCoupon" }, "description": "Admin-managed discount coupons" },
+    "/rewardRedemptions/{redemptionId}": { "schema": { "$ref": "#/entities/RewardRedemption" }, "description": "Reward redemption claims" },
+    "/suspiciousActivities/{reportId}": { "schema": { "$ref": "#/entities/SuspiciousActivityReport" }, "description": "Fraud & suspicious activity reports" },
+    "/walletDisputes/{disputeId}": { "schema": { "$ref": "#/entities/WalletDispute" }, "description": "Transfer disputes" },
+    "/orders/{orderId}": { "schema": { "$ref": "#/entities/Order" }, "description": "Customer orders" },
+    "/giftRedemptions/{requestId}": { "schema": { "$ref": "#/entities/GiftRedemption" }, "description": "Mega Deer Champion 5,000 qualifying coin gift claims" },
+    "/gameConfigs/{gameId}": { "schema": { "$ref": "#/entities/GameConfig" }, "description": "Admin game configuration" },
+    "/appSettings/{settingId}": { "schema": { "$ref": "#/entities/AppSettings" }, "description": "Admin Master Control, reward config, AdMob & coin cap settings" },
+    "/ludoRooms/{roomId}": { "schema": { "$ref": "#/entities/LudoRoom" }, "description": "Real-time online multiplayer Ludo rooms" },
+    "/leaderboard/{userId}": { "schema": { "$ref": "#/entities/LeaderboardEntry" }, "description": "Public gaming leaderboard" },
+    "/adminAuditLogs/{logId}": { "schema": { "$ref": "#/entities/AdminAuditLog" }, "description": "Immutable admin audit logs" }
+  }
+}
