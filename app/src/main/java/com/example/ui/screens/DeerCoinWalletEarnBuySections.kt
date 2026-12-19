@@ -57,6 +57,7 @@ import com.example.data.model.CoinPurchaseRequest
 import com.example.data.model.DeerCoinEconomyDefaults
 import com.example.data.model.DefaultPaymentVerificationGateway
 import com.example.data.model.GameStat
+import com.example.data.model.LeaderboardEntry
 import com.example.data.model.Order
 import com.example.data.model.PaymentProviderId
 import com.example.data.model.UserProfile
@@ -94,7 +95,9 @@ fun WalletEarnTab(
     onClaimPromotionalReward: (claimType: String, referenceId: String?) -> Unit,
     onClaimReferralCode: (code: String, onDone: () -> Unit) -> Unit,
     onLaunchGame: (ArcadeGameId) -> Unit,
-    onNotify: (String) -> Unit
+    onNotify: (String) -> Unit,
+    leaderboard: List<LeaderboardEntry> = emptyList(),
+    onClaimTwoSidedReferral: (() -> Unit) -> Unit = {}
 ) {
     val clipboard = LocalClipboardManager.current
     val today = todayDateKey()
@@ -127,10 +130,19 @@ fun WalletEarnTab(
             )
         }
 
+        // Daily Streak & Weekly Double-Coin Event Highlights
+        if (appSettings.weeklyDoubleCoinsActive || appSettings.coinEarnMultiplier > 1.0) {
+            WalletStatusBanner(
+                text = "WEEKLY EVENT ACTIVE • ${if (appSettings.weeklyDoubleCoinsActive) "2x Double Coins" else "${appSettings.coinEarnMultiplier}x Multiplier"} live across featured rewards!",
+                accent = ElectricCyan
+            )
+        }
+
+        val streakDays = profile?.dailyStreakCount ?: 0L
         PromoEarnCard(
             icon = Icons.Filled.EventAvailable,
-            title = "Daily Login Bonus",
-            subtitle = "+${appSettings.dailyLoginRewardCoins} Promotional Coins once per day",
+            title = if (streakDays > 0L) "Daily Login Bonus • Day $streakDays Streak" else "Daily Login Bonus",
+            subtitle = "+${appSettings.dailyLoginRewardCoins} Coins/day (+${appSettings.dailyStreakBonusCoins} streak bonus starting Day 2)",
             claimed = "daily_login_$today" in claimedRewardKeys,
             enabled = !walletBlocked && appSettings.dailyLoginRewardCoins > 0L,
             buttonLabel = "Claim +${appSettings.dailyLoginRewardCoins} Coins",
@@ -233,15 +245,32 @@ fun WalletEarnTab(
                     }
                 }
                 if (profile?.referralClaimed == true) {
+                    val reqGames = appSettings.referralGamesRequired.coerceAtLeast(1L)
+                    val curGames = profile.gamesPlayed
                     Text(
-                        text = "Referral welcome reward already claimed on this account.",
+                        text = "Referral welcome reward claimed! Progress for friend's +${appSettings.referralRewardCoins} bonus: $curGames / $reqGames games.",
                         style = MaterialTheme.typography.bodySmall.copy(color = EmeraldSuccess)
                     )
+                    if (!profile.referralRewardPaidToReferrer && !profile.referredByUid.isNullOrBlank()) {
+                        Button(
+                            onClick = { onClaimTwoSidedReferral {} },
+                            enabled = !walletBlocked && curGames >= reqGames,
+                            colors = ButtonDefaults.buttonColors(containerColor = LuxuryGold, contentColor = RoyalBlueDeep),
+                            modifier = Modifier.fillMaxWidth().testTag("claim_two_sided_referral_button")
+                        ) {
+                            Text(
+                                text = if (curGames >= reqGames) "Send +${appSettings.referralRewardCoins} Bonus to Friend" else "Play ${reqGames - curGames} More Game(s)",
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                    } else if (profile.referralRewardPaidToReferrer) {
+                        Text("Friend's milestone bonus delivered!", style = MaterialTheme.typography.labelSmall.copy(color = LuxuryGoldBright))
+                    }
                 } else {
                     OutlinedTextField(
                         value = referralInput,
                         onValueChange = { referralInput = it.uppercase(Locale.US) },
-                        label = { Text("Enter Friend's Referral Code (e.g. DS-ABC123)") },
+                        label = { Text("Enter Friend's Deer ID (e.g. DS-ABC123)") },
                         singleLine = true,
                         colors = darkGoldFieldColors(),
                         modifier = Modifier.fillMaxWidth().testTag("referral_code_input")
@@ -253,6 +282,42 @@ fun WalletEarnTab(
                         modifier = Modifier.fillMaxWidth().testTag("claim_referral_button")
                     ) {
                         Text("Claim +${appSettings.referralRewardCoins} Referral Coins", fontWeight = FontWeight.Bold)
+                    }
+                }
+            }
+        }
+
+        // Monthly Leaderboard Preview
+        if (leaderboard.isNotEmpty()) {
+            Card(
+                shape = RoundedCornerShape(16.dp),
+                colors = CardDefaults.cardColors(containerColor = ObsidianSurface),
+                border = BorderStroke(1.dp, LuxuryGold.copy(alpha = 0.4f)),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Icon(Icons.Filled.EmojiEvents, contentDescription = null, tint = LuxuryGold)
+                        Text("Monthly Leaderboard (Top 5)", style = MaterialTheme.typography.titleSmall.copy(color = LuxuryGoldBright, fontWeight = FontWeight.Bold))
+                    }
+                    leaderboard.take(5).forEachIndexed { idx, entry ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "#${idx + 1}  ${entry.displayName.ifBlank { "Champion" }}",
+                                style = MaterialTheme.typography.bodySmall.copy(
+                                    color = if (idx == 0) LuxuryGoldBright else PureWhite,
+                                    fontWeight = if (idx == 0) FontWeight.Bold else FontWeight.Medium
+                                )
+                            )
+                            Text(
+                                text = "${formatNumber(entry.totalScore)} pts • ${entry.gamesPlayed} games",
+                                style = MaterialTheme.typography.labelSmall.copy(color = ElectricCyan)
+                            )
+                        }
                     }
                 }
             }
@@ -309,36 +374,42 @@ fun WalletBuyTab(
     packages: List<CoinPackage>,
     purchaseRequests: List<CoinPurchaseRequest>,
     walletFrozen: Boolean,
-    onSubmitPurchaseIntent: (CoinPackage, PaymentProviderId) -> Unit
+    onSubmitPurchaseIntent: (CoinPackage, PaymentProviderId) -> Unit,
+    onOpenManualBuy: (CoinPackage) -> Unit = {}
 ) {
-    var selectedProvider by remember { mutableStateOf(PaymentProviderId.JAZZCASH) }
+    var selectedProvider by remember { mutableStateOf(PaymentProviderId.EASYPAISA) }
     val availability = remember(selectedProvider, appSettings) {
         DefaultPaymentVerificationGateway.checkAvailability(selectedProvider, appSettings)
     }
+    val canBuyManual = appSettings.coinBuyingEnabled && appSettings.manualPaymentsEnabled && !walletFrozen
 
     Column(verticalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.fillMaxWidth()) {
-        // Honest Payment Verification Architecture Card
+        // Payment Confirmation Info Card (Spark Plan Manual Flow + Play Billing Roadmap)
         Card(
             shape = RoundedCornerShape(16.dp),
             colors = CardDefaults.cardColors(containerColor = ObsidianSurface),
-            border = BorderStroke(1.dp, if (availability.serverVerifierReady) EmeraldSuccess else WarmAmber),
+            border = BorderStroke(1.dp, if (canBuyManual || availability.serverVerifierReady) EmeraldSuccess else WarmAmber),
             modifier = Modifier.fillMaxWidth()
         ) {
             Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Icon(Icons.Filled.VerifiedUser, contentDescription = null, tint = if (availability.serverVerifierReady) EmeraldSuccess else WarmAmber)
+                    Icon(Icons.Filled.VerifiedUser, contentDescription = null, tint = LuxuryGold)
                     Text(
-                        text = "DEER COIN Shop • Server-Verified Gateways",
+                        text = "Buy Deer Coins • Store Credit Packs",
                         style = MaterialTheme.typography.titleSmall.copy(color = LuxuryGoldBright, fontWeight = FontWeight.Bold)
                     )
                 }
                 Text(
-                    text = "Gateway Status: ${availability.statusLabel}",
-                    style = MaterialTheme.typography.labelMedium.copy(color = if (availability.serverVerifierReady) EmeraldSuccess else WarmAmber, fontWeight = FontWeight.Bold)
+                    text = if (canBuyManual) {
+                        "Manual EasyPaisa / JazzCash confirmation is active: send payment, attach screenshot or Txn ID, and Admin approves to credit your wallet."
+                    } else {
+                        "Coin purchases are currently paused by Admin."
+                    },
+                    style = MaterialTheme.typography.bodySmall.copy(color = PureWhite.copy(alpha = 0.78f))
                 )
                 Text(
-                    text = "Security Policy: Purchased Deer Coins are never credited from client screenshots or in-app mock confirmations. Live crediting activates only after official JazzCash/Easypaisa merchant approval and signed server webhook verification.",
-                    style = MaterialTheme.typography.bodySmall.copy(color = PureWhite.copy(alpha = 0.78f))
+                    text = "Closed-loop store credit only (NO cash value). Google Play Billing will replace manual payment review later.",
+                    style = MaterialTheme.typography.labelSmall.copy(color = ElectricCyan)
                 )
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                     PaymentProviderId.entries.forEach { provider ->
@@ -364,9 +435,9 @@ fun WalletBuyTab(
         val activePackages = packages.filter { it.active }.sortedBy { it.sortOrder }
         activePackages.forEach { pkg ->
             Card(
-                shape = RoundedCornerShape(16.dp),
+                shape = RoundedCornerShape(18.dp),
                 colors = CardDefaults.cardColors(containerColor = ObsidianSurface),
-                border = BorderStroke(1.dp, LuxuryGold.copy(alpha = 0.45f)),
+                border = BorderStroke(1.dp, LuxuryGold.copy(alpha = 0.55f)),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Row(
@@ -375,22 +446,30 @@ fun WalletBuyTab(
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.weight(1f)) {
-                        DeerCoinIcon(size = 36.dp, contentDescription = null)
-                        Column {
+                        DeerCoinIcon(size = 40.dp, contentDescription = null)
+                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                             Text(pkg.title, style = MaterialTheme.typography.titleSmall.copy(color = PureWhite, fontWeight = FontWeight.Bold))
                             Text(
-                                text = "${formatNumber(pkg.coinsAmount + pkg.bonusCoins)} Purchased Coins",
-                                style = MaterialTheme.typography.bodyMedium.copy(color = LuxuryGold, fontWeight = FontWeight.Bold)
+                                text = "${formatNumber(pkg.coinsAmount + pkg.bonusCoins)} Deer Coins",
+                                style = MaterialTheme.typography.bodyMedium.copy(color = LuxuryGoldBright, fontWeight = FontWeight.Bold)
                             )
-                            Text(
-                                text = "${formatPkr(pkg.pricePkr)} • ${pkg.badgeText.ifBlank { "1 Coin = 1 PKR" }}",
-                                style = MaterialTheme.typography.labelSmall.copy(color = PureWhite.copy(alpha = 0.7f))
-                            )
+                            if (pkg.badgeText.isNotBlank()) {
+                                Surface(color = LuxuryGold.copy(alpha = 0.2f), shape = RoundedCornerShape(6.dp)) {
+                                    Text(
+                                        text = pkg.badgeText,
+                                        style = MaterialTheme.typography.labelSmall.copy(color = LuxuryGoldBright, fontWeight = FontWeight.Bold),
+                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                    )
+                                }
+                            }
                         }
                     }
                     Button(
-                        onClick = { onSubmitPurchaseIntent(pkg, selectedProvider) },
-                        enabled = availability.serverVerifierReady && !walletFrozen,
+                        onClick = {
+                            if (canBuyManual) onOpenManualBuy(pkg)
+                            else if (availability.serverVerifierReady) onSubmitPurchaseIntent(pkg, selectedProvider)
+                        },
+                        enabled = (canBuyManual || availability.serverVerifierReady) && !walletFrozen,
                         colors = ButtonDefaults.buttonColors(
                             containerColor = LuxuryGold,
                             contentColor = RoyalBlueDeep,
@@ -399,10 +478,10 @@ fun WalletBuyTab(
                         ),
                         modifier = Modifier.testTag("buy_pkg_${pkg.id}")
                     ) {
-                        if (!availability.serverVerifierReady) {
+                        if (!canBuyManual && !availability.serverVerifierReady) {
                             Icon(Icons.Filled.Lock, contentDescription = null, modifier = Modifier.size(14.dp))
                             Spacer(Modifier.width(4.dp))
-                            Text("Pending")
+                            Text("Paused")
                         } else {
                             Text(formatPkr(pkg.pricePkr), fontWeight = FontWeight.Bold)
                         }

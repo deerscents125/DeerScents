@@ -146,7 +146,9 @@ fun GameArenaScreen(
         playtimeSec: Long,
         dailyMissionCompleted: Boolean
     ) -> Unit,
-    onExit: () -> Unit
+    onExit: () -> Unit,
+    availableCoins: Long = 0L,
+    onSpendHintCoins: (amount: Long, reason: String, onDone: (Boolean) -> Unit) -> Unit = { _, _, cb -> cb(false) }
 ) {
     BackHandler { onExit() }
     val context = LocalContext.current
@@ -893,6 +895,22 @@ fun GameArenaScreen(
                                 onGameFinished = finishHandler
                             )
                             ArcadeGameId.ROYAL_VILLAGE -> RoyalVillageGame(
+                                stageSpec = stageSpec,
+                                runKey = runKey,
+                                onScoreChanged = { liveScore = it },
+                                onGameFinished = finishHandler
+                            )
+                            ArcadeGameId.DEER_ARROWS -> DeerArrowsGame(
+                                stageSpec = stageSpec,
+                                runKey = runKey,
+                                availableCoins = availableCoins,
+                                hintCostCoins = appSettings.deerArrowsHintCostCoins,
+                                freeHintsPerDay = appSettings.deerArrowsFreeHintsPerDay,
+                                onSpendHintCoins = onSpendHintCoins,
+                                onScoreChanged = { liveScore = it },
+                                onGameFinished = finishHandler
+                            )
+                            ArcadeGameId.DEER_LAKE_DUO -> DeerLakeDuoGame(
                                 stageSpec = stageSpec,
                                 runKey = runKey,
                                 onScoreChanged = { liveScore = it },

@@ -5,9 +5,11 @@ import com.example.data.model.CoinPurchaseRequest
 import com.example.data.model.CoinTransfer
 import com.example.data.model.DeerCoinEconomyDefaults
 import com.example.data.model.DiscountCoupon
+import com.example.data.model.FraudAnomaly
 import com.example.data.model.RewardCatalogItem
 import com.example.data.model.RewardRedemption
 import com.example.data.model.SuspiciousActivityReport
+import com.example.data.model.UserProfile
 import com.example.data.model.WalletDispute
 import com.google.firebase.Firebase
 import com.google.firebase.auth.FirebaseAuth
@@ -426,21 +428,19 @@ class DeerCoinAdminRepository(
         val path = "coinPurchaseRequests/$requestId"
         return try {
             requireUserId()
-            if (approve) {
-                require(providerRef.trim().length >= 4) {
-                    "Verified provider transaction reference ID required before crediting coins."
-                }
-            }
+            val safeRef = providerRef.trim().ifBlank { "MANUAL_APPROVED" }.take(128)
             val reqRef = db.collection("coinPurchaseRequests").document(requestId)
             db.runTransaction { tx ->
                 val reqSnap = tx.get(reqRef)
                 require(reqSnap.exists()) { "Purchase request not found." }
-                require(reqSnap.getString("status") == "pending_server_verification") {
+                val st = reqSnap.getString("status").orEmpty()
+                require(st == "pending_manual_approval" || st == "pending_server_verification") {
                     "Purchase request was already processed (duplicate credit prevented)."
                 }
                 val buyerUid = reqSnap.getString("userId").orEmpty()
                 val coins = (reqSnap.getLong("coinsRequested") ?: 0L).coerceAtLeast(1L)
                 val provider = reqSnap.getString("provider").orEmpty()
+                val effectiveRef = reqSnap.getString("providerReference")?.takeIf { it.isNotBlank() } ?: safeRef
                 val userRef = db.collection("users").document(buyerUid)
                 val userSnap = tx.get(userRef)
 
@@ -468,7 +468,7 @@ class DeerCoinAdminRepository(
                             "txType" to "PURCHASE",
                             "coinType" to "PURCHASED",
                             "source" to provider.lowercase(Locale.US),
-                            "referenceId" to providerRef.trim().take(128),
+                            "referenceId" to effectiveRef.take(128),
                             "createdAt" to FieldValue.serverTimestamp()
                         )
                     )
@@ -477,7 +477,7 @@ class DeerCoinAdminRepository(
                     reqRef,
                     mapOf(
                         "status" to if (approve) "verified_credited" else "rejected",
-                        "providerReference" to providerRef.trim().take(128),
+                        "providerReference" to if (approve) effectiveRef.take(128) else safeRef,
                         "verificationNote" to note.trim().ifBlank { if (approve) "Verified by Admin" else "Rejected by Admin" }.take(240),
                         "updatedAt" to FieldValue.serverTimestamp()
                     )
@@ -658,6 +658,88 @@ class DeerCoinAdminRepository(
             handleFirestoreError(e, OperationType.UPDATE, path)
             Result.failure(e)
         }
+    }
+
+    fun detectFraudAnomalies(
+        users: List<UserProfile>,
+        transfers: List<CoinTransfer>
+    ): List<FraudAnomaly> {
+        val anomalies = mutableListOf<FraudAnomaly>()
+        val userMap = users.associateBy { it.userId }
+
+        // 1. Abnormal earn / send velocity
+        users.forEach { u ->
+            if (u.dailyCoinsEarned >= 200L) {
+                anomalies += FraudAnomaly(
+                    key = "earn_${u.userId}",
+                    userId = u.userId,
+                    userName = u.displayName.ifBlank { u.deerId() },
+                    category = "HIGH_EARN",
+                    severity = if (u.dailyCoinsEarned >= 400L) "HIGH" else "MEDIUM",
+                    summary = "Earned ${u.dailyCoinsEarned} coins in a single day"
+                )
+            }
+            if (u.transfersSentToday >= 4L || u.transfersAmountToday >= 400L) {
+                anomalies += FraudAnomaly(
+                    key = "send_${u.userId}",
+                    userId = u.userId,
+                    userName = u.displayName.ifBlank { u.deerId() },
+                    category = "SEND_VELOCITY",
+                    severity = if (u.transfersSentToday >= 5L) "HIGH" else "MEDIUM",
+                    summary = "Sent ${u.transfersAmountToday} coins across ${u.transfersSentToday} transfers today"
+                )
+            }
+        }
+
+        // 2. Circular A <-> B transfers
+        val directedPairs = transfers
+            .filter { it.status == "completed" && it.senderUid.isNotBlank() && it.recipientUid.isNotBlank() }
+            .groupBy { it.senderUid to it.recipientUid }
+        val seenPairs = mutableSetOf<String>()
+        directedPairs.keys.forEach { (a, b) ->
+            val rev = b to a
+            if (directedPairs.containsKey(rev)) {
+                val canonical = if (a < b) "${a}_${b}" else "${b}_${a}"
+                if (seenPairs.add(canonical)) {
+                    val abCount = directedPairs[a to b]?.size ?: 0
+                    val baCount = directedPairs[rev]?.size ?: 0
+                    val total = (directedPairs[a to b].orEmpty().sumOf { it.amount }) +
+                        (directedPairs[rev].orEmpty().sumOf { it.amount })
+                    val nameA = userMap[a]?.displayName ?: a.take(6)
+                    val nameB = userMap[b]?.displayName ?: b.take(6)
+                    anomalies += FraudAnomaly(
+                        key = "cycle_$canonical",
+                        userId = a,
+                        userName = "$nameA ↔ $nameB",
+                        category = "CIRCULAR_TRANSFER",
+                        severity = if (abCount + baCount >= 3 || total >= 300L) "HIGH" else "MEDIUM",
+                        summary = "Circular loop: $abCount + $baCount transfers totaling $total coins"
+                    )
+                }
+            }
+        }
+
+        // 3. Many-to-one fan-in (3+ unique senders -> 1 recipient)
+        transfers
+            .filter { it.status == "completed" && it.recipientUid.isNotBlank() }
+            .groupBy { it.recipientUid }
+            .forEach { (recipientUid, list) ->
+                val uniqueSenders = list.map { it.senderUid }.distinct()
+                if (uniqueSenders.size >= 3) {
+                    val totalReceived = list.sumOf { it.effectiveNetAmount() }
+                    val rName = userMap[recipientUid]?.displayName ?: list.firstOrNull()?.recipientName ?: recipientUid.take(6)
+                    anomalies += FraudAnomaly(
+                        key = "fanin_$recipientUid",
+                        userId = recipientUid,
+                        userName = rName,
+                        category = "FAN_IN_CLUSTER",
+                        severity = if (uniqueSenders.size >= 5) "HIGH" else "MEDIUM",
+                        summary = "${uniqueSenders.size} unique accounts sent $totalReceived coins to this wallet"
+                    )
+                }
+            }
+
+        return anomalies.sortedByDescending { if (it.severity == "HIGH") 2 else 1 }
     }
 
     private suspend fun logAdminAction(action: String, targetPath: String, details: String) {

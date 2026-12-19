@@ -86,7 +86,9 @@ fun WalletTransferTab(
     onLookupRecipient: (String, (Result<WalletDirectoryEntry>) -> Unit) -> Unit,
     onSendTransfer: (recipient: WalletDirectoryEntry, coinType: String, amount: Long, note: String, onDone: (Result<String>) -> Unit) -> Unit,
     onSubmitDispute: (transfer: CoinTransfer, reason: String, onDone: () -> Unit) -> Unit,
-    onNotify: (String) -> Unit
+    onNotify: (String) -> Unit,
+    onOpenReceiveSheet: (() -> Unit)? = null,
+    onOpenSendSheet: (() -> Unit)? = null
 ) {
     val clipboard = LocalClipboardManager.current
     val myCode = profile?.referralCode?.takeIf { it.isNotBlank() }
@@ -135,15 +137,41 @@ fun WalletTransferTab(
             }
         }
 
+        if (onOpenReceiveSheet != null || onOpenSendSheet != null) {
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                onOpenSendSheet?.let { openSend ->
+                    Button(
+                        onClick = openSend,
+                        colors = ButtonDefaults.buttonColors(containerColor = LuxuryGold, contentColor = RoyalBlueDeep),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Icon(Icons.AutoMirrored.Filled.Send, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("Send (PIN/QR)", fontWeight = FontWeight.Bold)
+                    }
+                }
+                onOpenReceiveSheet?.let { openRecv ->
+                    OutlinedButton(
+                        onClick = openRecv,
+                        border = BorderStroke(1.dp, ElectricCyan),
+                        colors = ButtonDefaults.outlinedButtonColors(contentColor = ElectricCyan),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Text("My QR Code", fontWeight = FontWeight.Bold)
+                    }
+                }
+            }
+        }
+
         // Legal Coin-Type Transfer Gating Banner
         if (!transfersEnabled) {
             WalletStatusBanner(
-                text = "User-to-user coin transfers are currently disabled pending approved legal & payment clearance (${if (!appSettings.coinTransfersEnabled) "Master Switch OFF" else "Coin Types Restricted"}).",
+                text = "User-to-user coin transfers are currently paused by Admin.",
                 accent = WarmAmber
             )
         } else {
             WalletStatusBanner(
-                text = "Transfer Limits: Max ${appSettings.maxSingleTransferCoins}/tx • Daily Cap ${appSettings.dailyTransferLimitCoins} Coins • ${appSettings.maxTransfersPerDay} transfers/day.",
+                text = "Limits: Min ${appSettings.minTransferCoins} • Max ${appSettings.maxSingleTransferCoins}/tx • Daily ${appSettings.dailyTransferLimitCoins} • ${appSettings.maxTransfersPerDay}/day • Fee ${appSettings.transferFeePercent}%.",
                 accent = ElectricCyan
             )
         }

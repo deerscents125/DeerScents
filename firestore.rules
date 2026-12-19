@@ -25,20 +25,15 @@ service cloud.firestore {
       return isSignedIn() && request.auth.uid == userId;
     }
 
-    function isSuperAdmin() {
+    function isPrimaryAdmin() {
       return isSignedIn() &&
-        request.auth.token.get('email_verified', false) == true && (
-          (exists(/databases/$(database)/documents/adminSecurity/super_admin) &&
-           get(/databases/$(database)/documents/adminSecurity/super_admin).data.superAdminUid == request.auth.uid) ||
-          (!exists(/databases/$(database)/documents/adminSecurity/super_admin) &&
-           existsAfter(/databases/$(database)/documents/adminSecurity/super_admin) &&
-           getAfter(/databases/$(database)/documents/adminSecurity/super_admin).data.superAdminUid == request.auth.uid)
-        );
+        request.auth.token.get('email_verified', false) == true &&
+        request.auth.token.get('email', '').lower() == 'deerscents125@gmail.com';
     }
 
     function isAuthorizedAdminRole() {
       return isSignedIn() && (
-        isSuperAdmin() ||
+        isPrimaryAdmin() ||
         exists(/databases/$(database)/documents/admins/$(request.auth.uid))
       );
     }
@@ -60,17 +55,57 @@ service cloud.firestore {
     }
 
     function isCoinBuyingEnabled() {
-      return exists(/databases/$(database)/documents/appSettings/admob_global) &&
-             get(/databases/$(database)/documents/appSettings/admob_global).data.get('coinBuyingEnabled', false) == true;
+      return !exists(/databases/$(database)/documents/appSettings/admob_global) ||
+             get(/databases/$(database)/documents/appSettings/admob_global).data.get('coinBuyingEnabled', true) == true;
     }
 
     function isCoinTransfersEnabled(coinType) {
-      return exists(/databases/$(database)/documents/appSettings/admob_global) &&
-             get(/databases/$(database)/documents/appSettings/admob_global).data.get('coinTransfersEnabled', true) == true &&
-             (
-               (coinType == 'PURCHASED' && get(/databases/$(database)/documents/appSettings/admob_global).data.get('allowPurchasedCoinTransfers', false) == true) ||
-               (coinType == 'REWARD' && get(/databases/$(database)/documents/appSettings/admob_global).data.get('allowRewardCoinTransfers', false) == true)
-             );
+      return (
+        !exists(/databases/$(database)/documents/appSettings/admob_global) ||
+        (
+          get(/databases/$(database)/documents/appSettings/admob_global).data.get('coinTransfersEnabled', true) == true &&
+          (
+            (coinType == 'PURCHASED' && get(/databases/$(database)/documents/appSettings/admob_global).data.get('allowPurchasedCoinTransfers', true) == true) ||
+            (coinType == 'REWARD' && get(/databases/$(database)/documents/appSettings/admob_global).data.get('allowRewardCoinTransfers', true) == true)
+          )
+        )
+      );
+    }
+
+    function currentTransferFeePercent() {
+      return exists(/databases/$(database)/documents/appSettings/admob_global)
+        ? get(/databases/$(database)/documents/appSettings/admob_global).data.get('transferFeePercent', 0)
+        : 0;
+    }
+
+    function currentMinTransferCoins() {
+      return exists(/databases/$(database)/documents/appSettings/admob_global)
+        ? get(/databases/$(database)/documents/appSettings/admob_global).data.get('minTransferCoins', 1)
+        : 1;
+    }
+
+    function currentMaxSingleTransferCoins() {
+      return exists(/databases/$(database)/documents/appSettings/admob_global)
+        ? get(/databases/$(database)/documents/appSettings/admob_global).data.get('maxSingleTransferCoins', 250)
+        : 250;
+    }
+
+    function currentMinAccountAgeHours() {
+      return exists(/databases/$(database)/documents/appSettings/admob_global)
+        ? get(/databases/$(database)/documents/appSettings/admob_global).data.get('minAccountAgeHours', 0)
+        : 0;
+    }
+
+    function currentReferralGamesRequired() {
+      return exists(/databases/$(database)/documents/appSettings/admob_global)
+        ? get(/databases/$(database)/documents/appSettings/admob_global).data.get('referralGamesRequired', 3)
+        : 3;
+    }
+
+    function currentReferralRewardCoins() {
+      return exists(/databases/$(database)/documents/appSettings/admob_global)
+        ? get(/databases/$(database)/documents/appSettings/admob_global).data.get('referralRewardCoins', 30)
+        : 30;
     }
 
     function isUserNotFrozen(uid) {
@@ -133,6 +168,13 @@ service cloud.firestore {
             (!exists(/databases/$(database)/documents/appSettings/admob_global) && amount == 30) ||
             (exists(/databases/$(database)/documents/appSettings/admob_global) &&
              amount == get(/databases/$(database)/documents/appSettings/admob_global).data.get('referralRewardCoins', 30))
+          )
+        ) ||
+        (
+          claimType == 'DAILY_STREAK' && (
+            (!exists(/databases/$(database)/documents/appSettings/admob_global) && amount == 5) ||
+            (exists(/databases/$(database)/documents/appSettings/admob_global) &&
+             amount == get(/databases/$(database)/documents/appSettings/admob_global).data.get('dailyStreakBonusCoins', 5))
           )
         )
       );
@@ -221,7 +263,9 @@ service cloud.firestore {
              data.referralCode is string && data.referralCode.size() >= 1 && data.referralCode.size() <= 24 &&
              data.walletFrozen is bool &&
              data.accountRestricted is bool &&
-             data.vipLevel in ['Bronze', 'Silver', 'Gold', 'Platinum'] &&
+             data.vipLevel in ['Bronze', 'Silver', 'Gold', 'Platinum', 'Royal', 'Imperial'] &&
+             (!('maskedEmail' in data) || (data.maskedEmail is string && data.maskedEmail.size() <= 160)) &&
+             (!('createdAtMs' in data) || (data.createdAtMs is int && data.createdAtMs >= 0)) &&
              data.updatedAt is timestamp && data.updatedAt <= request.time;
     }
 
@@ -340,21 +384,36 @@ service cloud.firestore {
              (!('jazzCashMerchantApproved' in data) || data.jazzCashMerchantApproved is bool) &&
              (!('easypaisaMerchantApproved' in data) || data.easypaisaMerchantApproved is bool) &&
              (!('serverPaymentVerifierConfigured' in data) || data.serverPaymentVerifierConfigured is bool) &&
+             (!('manualPaymentsEnabled' in data) || data.manualPaymentsEnabled is bool) &&
+             (!('easypaisaNumber' in data) || (data.easypaisaNumber is string && data.easypaisaNumber.size() <= 40)) &&
+             (!('jazzCashNumber' in data) || (data.jazzCashNumber is string && data.jazzCashNumber.size() <= 40)) &&
+             (!('paymentAccountName' in data) || (data.paymentAccountName is string && data.paymentAccountName.size() <= 80)) &&
              (!('coinValuePkr' in data) || (data.coinValuePkr is int && data.coinValuePkr >= 1 && data.coinValuePkr <= 100)) &&
              (!('dailyLoginRewardCoins' in data) || (data.dailyLoginRewardCoins is int && data.dailyLoginRewardCoins >= 0 && data.dailyLoginRewardCoins <= 500)) &&
+             (!('dailyStreakBonusCoins' in data) || (data.dailyStreakBonusCoins is int && data.dailyStreakBonusCoins >= 0 && data.dailyStreakBonusCoins <= 500)) &&
              (!('challengeWinRewardCoins' in data) || (data.challengeWinRewardCoins is int && data.challengeWinRewardCoins >= 0 && data.challengeWinRewardCoins <= 500)) &&
              (!('weeklyCompetitionRewardCoins' in data) || (data.weeklyCompetitionRewardCoins is int && data.weeklyCompetitionRewardCoins >= 0 && data.weeklyCompetitionRewardCoins <= 1000)) &&
+             (!('weeklyDoubleCoinsActive' in data) || data.weeklyDoubleCoinsActive is bool) &&
+             (!('coinEarnMultiplier' in data) || (data.coinEarnMultiplier is number && data.coinEarnMultiplier >= 1.0 && data.coinEarnMultiplier <= 5.0)) &&
              (!('perfumePurchaseRewardCoins' in data) || (data.perfumePurchaseRewardCoins is int && data.perfumePurchaseRewardCoins >= 0 && data.perfumePurchaseRewardCoins <= 1000)) &&
              (!('specialEventRewardCoins' in data) || (data.specialEventRewardCoins is int && data.specialEventRewardCoins >= 0 && data.specialEventRewardCoins <= 1000)) &&
              (!('specialEventTitle' in data) || (data.specialEventTitle is string && data.specialEventTitle.size() <= 100)) &&
              (!('specialEventActive' in data) || data.specialEventActive is bool) &&
              (!('referralRewardCoins' in data) || (data.referralRewardCoins is int && data.referralRewardCoins >= 0 && data.referralRewardCoins <= 500)) &&
+             (!('referralGamesRequired' in data) || (data.referralGamesRequired is int && data.referralGamesRequired >= 1 && data.referralGamesRequired <= 50)) &&
+             (!('minTransferCoins' in data) || (data.minTransferCoins is int && data.minTransferCoins >= 1 && data.minTransferCoins <= 10000)) &&
              (!('dailyTransferLimitCoins' in data) || (data.dailyTransferLimitCoins is int && data.dailyTransferLimitCoins >= 1 && data.dailyTransferLimitCoins <= 100000)) &&
              (!('maxSingleTransferCoins' in data) || (data.maxSingleTransferCoins is int && data.maxSingleTransferCoins >= 1 && data.maxSingleTransferCoins <= 50000)) &&
              (!('maxTransfersPerDay' in data) || (data.maxTransfersPerDay is int && data.maxTransfersPerDay >= 1 && data.maxTransfersPerDay <= 100)) &&
+             (!('transferFeePercent' in data) || (data.transferFeePercent is int && data.transferFeePercent >= 0 && data.transferFeePercent <= 25)) &&
+             (!('minAccountAgeHours' in data) || (data.minAccountAgeHours is int && data.minAccountAgeHours >= 0 && data.minAccountAgeHours <= 720)) &&
              (!('vipSilverThreshold' in data) || (data.vipSilverThreshold is int && data.vipSilverThreshold >= 100 && data.vipSilverThreshold <= 100000)) &&
              (!('vipGoldThreshold' in data) || (data.vipGoldThreshold is int && data.vipGoldThreshold >= 200 && data.vipGoldThreshold <= 200000)) &&
              (!('vipPlatinumThreshold' in data) || (data.vipPlatinumThreshold is int && data.vipPlatinumThreshold >= 500 && data.vipPlatinumThreshold <= 500000)) &&
+             (!('vipRoyalThreshold' in data) || (data.vipRoyalThreshold is int && data.vipRoyalThreshold >= 1000 && data.vipRoyalThreshold <= 500000)) &&
+             (!('vipImperialThreshold' in data) || (data.vipImperialThreshold is int && data.vipImperialThreshold >= 2000 && data.vipImperialThreshold <= 1000000)) &&
+             (!('deerArrowsHintCostCoins' in data) || (data.deerArrowsHintCostCoins is int && data.deerArrowsHintCostCoins >= 1 && data.deerArrowsHintCostCoins <= 500)) &&
+             (!('deerArrowsFreeHintsPerDay' in data) || (data.deerArrowsFreeHintsPerDay is int && data.deerArrowsFreeHintsPerDay >= 0 && data.deerArrowsFreeHintsPerDay <= 20)) &&
              data.updatedAt is timestamp && data.updatedAt <= request.time;
     }
 
@@ -398,63 +457,20 @@ service cloud.firestore {
     }
 
     // ------------------------------------------------------------------------
-    // Secure Initial Super Admin Bootstrap + Role & 2FA PIN Session Rules
+    // Simple Owner Email (deerscents125@gmail.com) + admins Role & 2FA PIN Rules
     // ------------------------------------------------------------------------
-
-    match /adminSecurity/bootstrap_status {
-      allow get: if isSignedIn();
-      allow list: if false;
-      allow create: if isSignedIn() &&
-                       request.auth.token.get('email_verified', false) == true &&
-                       !exists(/databases/$(database)/documents/adminSecurity/bootstrap_status) &&
-                       incoming().claimed == true &&
-                       incoming().updatedAt == request.time &&
-                       existsAfter(/databases/$(database)/documents/adminSecurity/super_admin) &&
-                       incoming().keys().hasAll(['claimed', 'updatedAt']) &&
-                       incoming().keys().hasOnly(['claimed', 'updatedAt']);
-      allow update, delete: if false;
-    }
-
-    match /adminSecurity/super_admin {
-      allow get: if isSignedIn() &&
-                    exists(/databases/$(database)/documents/adminSecurity/super_admin) &&
-                    existing().superAdminUid == request.auth.uid;
-      allow list: if false;
-      allow create: if isSignedIn() &&
-                       request.auth.token.get('email_verified', false) == true &&
-                       !exists(/databases/$(database)/documents/adminSecurity/super_admin) &&
-                       !exists(/databases/$(database)/documents/adminSecurity/bootstrap_status) &&
-                       !exists(/databases/$(database)/documents/adminSecurity/owner_meta) &&
-                       incoming().superAdminUid == request.auth.uid &&
-                       incoming().email is string && incoming().email.size() >= 3 && incoming().email.size() <= 160 &&
-                       incoming().roleLabel == 'Super Admin' &&
-                       incoming().createdAt == request.time &&
-                       incoming().keys().hasAll(['superAdminUid', 'email', 'roleLabel', 'createdAt']) &&
-                       incoming().keys().hasOnly(['superAdminUid', 'email', 'roleLabel', 'createdAt']);
-      allow update, delete: if false;
-    }
 
     match /admins/{userId} {
       allow get: if isOwner(userId) || isAuthorizedAdminRole();
       allow list: if isAdmin();
-      allow create: if isValidId(userId) && isValidAdminUser(incoming()) &&
-                       (
-                         (isAdmin() && isSuperAdmin()) ||
-                         (
-                           !exists(/databases/$(database)/documents/adminSecurity/super_admin) &&
-                           isSuperAdmin() &&
-                           userId == request.auth.uid &&
-                           incoming().userId == request.auth.uid
-                         )
-                       ) &&
+      allow create: if isAdmin() && isPrimaryAdmin() && isValidId(userId) && isValidAdminUser(incoming()) &&
                        incoming().keys().hasAll(['userId', 'email', 'createdAt']) &&
                        incoming().keys().hasOnly(['userId', 'email', 'roleLabel', 'permissions', 'createdAt']);
-      allow update: if isAdmin() && isSuperAdmin() && isValidId(userId) && isValidAdminUser(incoming()) &&
+      allow update: if isAdmin() && isPrimaryAdmin() && isValidId(userId) && isValidAdminUser(incoming()) &&
                        incoming().userId == existing().userId &&
                        incoming().createdAt == existing().createdAt &&
                        incoming().diff(existing()).affectedKeys().hasOnly(['email', 'roleLabel', 'permissions']);
-      allow delete: if isAdmin() && isSuperAdmin() && isValidId(userId) &&
-                       userId != get(/databases/$(database)/documents/adminSecurity/super_admin).data.superAdminUid;
+      allow delete: if isAdmin() && isPrimaryAdmin() && isValidId(userId);
     }
 
     match /adminSecurity/owner_meta {
@@ -467,19 +483,21 @@ service cloud.firestore {
                        incoming().attemptCount == 0 &&
                        incoming().failedAttempts == 0 &&
                        !('lockedUntil' in incoming()) &&
-                       incoming().updatedAt == request.time &&
+                       incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
                        incoming().keys().hasAll(['initialized', 'kdfSalt', 'attemptCount', 'failedAttempts', 'updatedAt']) &&
                        incoming().keys().hasOnly(['initialized', 'kdfSalt', 'attemptCount', 'failedAttempts', 'updatedAt']);
       allow update: if isAuthorizedAdminRole() &&
                        incoming().initialized == true &&
-                       incoming().updatedAt == request.time &&
+                       incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
                        incoming().keys().hasOnly(['initialized', 'kdfSalt', 'attemptCount', 'failedAttempts', 'lastAttemptAt', 'lockedUntil', 'updatedAt']) &&
                        (
                          // Transition A: Rate-limited server PIN attempt tick (2s cooldown, 5 strikes -> 15m server lockout)
                          (
                            incoming().kdfSalt == existing().kdfSalt &&
                            incoming().attemptCount == existing().attemptCount + 1 &&
-                           incoming().lastAttemptAt == request.time &&
+                           incoming().lastAttemptAt is timestamp &&
+                           incoming().lastAttemptAt <= request.time &&
+                           incoming().lastAttemptAt >= request.time - duration.value(30, 's') &&
                            (!('lastAttemptAt' in existing()) || request.time >= existing().lastAttemptAt + duration.value(2, 's')) &&
                            (!('lockedUntil' in existing()) || request.time > existing().lockedUntil) &&
                            (
@@ -532,13 +550,13 @@ service cloud.firestore {
                        !exists(/databases/$(database)/documents/adminSecurity/owner_secret) &&
                        incoming().ownerUid == request.auth.uid &&
                        incoming().pinServerHash is string && incoming().pinServerHash.size() == 64 &&
-                       incoming().updatedAt == request.time &&
+                       incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
                        incoming().keys().hasAll(['ownerUid', 'pinServerHash', 'updatedAt']) &&
                        incoming().keys().hasOnly(['ownerUid', 'pinServerHash', 'updatedAt']);
       allow update: if hasUnlockedAdminSession() &&
                        incoming().ownerUid == existing().ownerUid &&
                        incoming().pinServerHash is string && incoming().pinServerHash.size() == 64 &&
-                       incoming().updatedAt == request.time &&
+                       incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
                        incoming().keys().hasAll(['ownerUid', 'pinServerHash', 'updatedAt']) &&
                        incoming().keys().hasOnly(['ownerUid', 'pinServerHash', 'updatedAt']);
       allow delete: if false;
@@ -549,7 +567,7 @@ service cloud.firestore {
       allow list: if false;
       allow create, update: if isOwner(userId) && isAuthorizedAdminRole() && isValidId(userId) &&
                                incoming().userId == request.auth.uid &&
-                               incoming().updatedAt == request.time &&
+                               incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
                                incoming().keys().hasAll(['userId', 'sessionNonce', 'unlocked', 'verifierProof', 'expiresAt', 'updatedAt']) &&
                                incoming().keys().hasOnly(['userId', 'sessionNonce', 'unlocked', 'verifierProof', 'expiresAt', 'updatedAt']) &&
                                (
@@ -687,12 +705,19 @@ service cloud.firestore {
                                  'allowPurchasedCoinTransfers', 'coinRedemptionEnabled',
                                  'cashWithdrawalEnabled', 'jazzCashMerchantApproved',
                                  'easypaisaMerchantApproved', 'serverPaymentVerifierConfigured',
-                                 'coinValuePkr', 'dailyLoginRewardCoins', 'challengeWinRewardCoins',
-                                 'weeklyCompetitionRewardCoins', 'perfumePurchaseRewardCoins',
-                                 'specialEventRewardCoins', 'specialEventTitle', 'specialEventActive',
-                                 'referralRewardCoins', 'dailyTransferLimitCoins',
+                                 'manualPaymentsEnabled', 'easypaisaNumber', 'jazzCashNumber', 'paymentAccountName',
+                                 'coinValuePkr', 'dailyLoginRewardCoins', 'dailyStreakBonusCoins',
+                                 'challengeWinRewardCoins', 'weeklyCompetitionRewardCoins',
+                                 'weeklyDoubleCoinsActive', 'coinEarnMultiplier',
+                                 'perfumePurchaseRewardCoins', 'specialEventRewardCoins',
+                                 'specialEventTitle', 'specialEventActive',
+                                 'referralRewardCoins', 'referralGamesRequired',
+                                 'minTransferCoins', 'dailyTransferLimitCoins',
                                  'maxSingleTransferCoins', 'maxTransfersPerDay',
+                                 'transferFeePercent', 'minAccountAgeHours',
                                  'vipSilverThreshold', 'vipGoldThreshold', 'vipPlatinumThreshold',
+                                 'vipRoyalThreshold', 'vipImperialThreshold',
+                                 'deerArrowsHintCostCoins', 'deerArrowsFreeHintsPerDay',
                                  'updatedAt'
                                ]);
       allow delete: if isAdmin() && isValidId(settingId);
@@ -732,7 +757,7 @@ service cloud.firestore {
       allow get: if isSignedIn() && (existing().userId == request.auth.uid || isAdmin());
       allow list: if isSignedIn() && (resource.data.userId == request.auth.uid || isAdmin());
       // Users can NEVER mark a purchase verified_credited or self-credit coins.
-      // Requires Super Admin coinBuyingEnabled == true AND non-frozen account.
+      // Supports manual EasyPaisa/JazzCash confirmation requests (Spark plan) with optional screenshot.
       allow create: if isSignedIn() && isValidId(requestId) &&
                        isCoinBuyingEnabled() &&
                        isUserNotFrozen(request.auth.uid) &&
@@ -741,7 +766,11 @@ service cloud.firestore {
                        incoming().amountPkr is int && incoming().amountPkr >= 10 && incoming().amountPkr <= 1000000 &&
                        incoming().coinsRequested is int && incoming().coinsRequested >= 10 && incoming().coinsRequested <= 1000000 &&
                        incoming().idempotencyKey is string && incoming().idempotencyKey.size() >= 6 && incoming().idempotencyKey.size() <= 128 &&
-                       incoming().status == 'pending_server_verification' &&
+                       (!('screenshotDataUrl' in incoming()) || (incoming().screenshotDataUrl is string && incoming().screenshotDataUrl.size() <= 350000)) &&
+                       (!('senderPhone' in incoming()) || (incoming().senderPhone is string && incoming().senderPhone.size() <= 40)) &&
+                       (!('paymentNote' in incoming()) || (incoming().paymentNote is string && incoming().paymentNote.size() <= 240)) &&
+                       (!('providerReference' in incoming()) || (incoming().providerReference is string && incoming().providerReference.size() <= 128)) &&
+                       incoming().status in ['pending_manual_approval', 'pending_server_verification'] &&
                        incoming().createdAt == request.time &&
                        incoming().updatedAt == request.time;
       allow update: if isSignedIn() && isValidId(requestId) &&
@@ -751,12 +780,12 @@ service cloud.firestore {
                        (
                          (
                            isAdmin() &&
-                           existing().status == 'pending_server_verification' &&
+                           existing().status in ['pending_manual_approval', 'pending_server_verification'] &&
                            incoming().status in ['verified_credited', 'rejected', 'cancelled']
                          ) ||
                          (
                            isOwner(existing().userId) &&
-                           existing().status == 'pending_server_verification' &&
+                           existing().status in ['pending_manual_approval', 'pending_server_verification'] &&
                            incoming().status == 'cancelled' &&
                            incoming().diff(existing()).affectedKeys().hasOnly(['status', 'verificationNote', 'updatedAt'])
                          )
@@ -774,17 +803,32 @@ service cloud.firestore {
                        isCoinTransfersEnabled(incoming().coinType) &&
                        isUserNotFrozen(request.auth.uid) &&
                        isUserNotFrozen(incoming().recipientUid) &&
-                       incoming().amount is int && incoming().amount >= 1 &&
-                       incoming().amount <= get(/databases/$(database)/documents/appSettings/admob_global).data.get('maxSingleTransferCoins', 250) &&
+                       incoming().amount is int &&
+                       incoming().amount >= currentMinTransferCoins() &&
+                       incoming().amount <= currentMaxSingleTransferCoins() &&
+                       // Minimum account age check when configured by Admin
+                       (
+                         currentMinAccountAgeHours() <= 0 ||
+                         request.time >= get(/databases/$(database)/documents/users/$(request.auth.uid)).data.createdAt + duration.value(currentMinAccountAgeHours(), 'h')
+                       ) &&
+                       // Exact fee & net calculation verified server-side
+                       incoming().get('feeAmount', 0) is int &&
+                       incoming().get('feeAmount', 0) == math.floor((incoming().amount * currentTransferFeePercent()) / 100) &&
+                       incoming().get('netReceivedAmount', incoming().amount) is int &&
+                       incoming().get('netReceivedAmount', incoming().amount) == incoming().amount - incoming().get('feeAmount', 0) &&
+                       incoming().get('netReceivedAmount', incoming().amount) > 0 &&
                        incoming().status == 'completed' &&
                        incoming().disputeStatus == 'none' &&
                        incoming().createdAt == request.time &&
                        incoming().updatedAt == request.time &&
-                       // Prove atomic balance debit + credit happened in the same transaction
+                       // Prove atomic balance debit + credit + dual immutable ledger entries in the SAME batch
+                       existsAfter(/databases/$(database)/documents/users/$(request.auth.uid)/coinTransactions/$(('transfer_out_' + transferId))) &&
+                       existsAfter(/databases/$(database)/documents/users/$(incoming().recipientUid)/coinTransactions/$(('transfer_in_' + transferId))) &&
                        getAfter(/databases/$(database)/documents/users/$(request.auth.uid)).data.deerCoins ==
                          get(/databases/$(database)/documents/users/$(request.auth.uid)).data.deerCoins - incoming().amount &&
+                       getAfter(/databases/$(database)/documents/users/$(request.auth.uid)).data.deerCoins >= 0 &&
                        getAfter(/databases/$(database)/documents/users/$(incoming().recipientUid)).data.deerCoins ==
-                         get(/databases/$(database)/documents/users/$(incoming().recipientUid)).data.deerCoins + incoming().amount;
+                         get(/databases/$(database)/documents/users/$(incoming().recipientUid)).data.deerCoins + incoming().get('netReceivedAmount', incoming().amount);
       allow update: if isSignedIn() && isValidId(transferId) &&
                        incoming().senderUid == existing().senderUid &&
                        incoming().recipientUid == existing().recipientUid &&
@@ -801,6 +845,27 @@ service cloud.firestore {
                          )
                        );
       allow delete: if false;
+    }
+
+    match /referralBonuses/{refereeUid} {
+      allow get: if isSignedIn() && (isOwner(refereeUid) || existing().referrerUid == request.auth.uid || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isOwner(refereeUid) && isValidId(refereeUid) &&
+                       isCoinEarningEnabled() &&
+                       isUserNotFrozen(refereeUid) &&
+                       incoming().refereeUid == refereeUid &&
+                       incoming().referrerUid is string &&
+                       incoming().referrerUid != refereeUid &&
+                       get(/databases/$(database)/documents/users/$(refereeUid)).data.get('referredByUid', '') == incoming().referrerUid &&
+                       get(/databases/$(database)/documents/users/$(refereeUid)).data.get('gamesPlayed', 0) >= currentReferralGamesRequired() &&
+                       incoming().coinsAwarded is int &&
+                       incoming().coinsAwarded == currentReferralRewardCoins() &&
+                       incoming().coinsAwarded >= 1 &&
+                       incoming().createdAt == request.time &&
+                       getAfter(/databases/$(database)/documents/users/$(incoming().referrerUid)).data.deerCoins ==
+                         get(/databases/$(database)/documents/users/$(incoming().referrerUid)).data.deerCoins + incoming().coinsAwarded &&
+                       existsAfter(/databases/$(database)/documents/users/$(incoming().referrerUid)/coinTransactions/$(('ref_bonus_' + refereeUid)));
+      allow update, delete: if false;
     }
 
     match /rewardCatalog/{rewardId} {
@@ -1045,18 +1110,29 @@ service cloud.firestore {
                'lastWeeklyClaimKey', 'referralCode', 'referredByUid', 'referralClaimed',
                'suspiciousFlag', 'suspiciousReason', 'vipLevel',
                'transfersSentToday', 'transfersAmountToday', 'transfersDate',
-               'megaDeerChampionUnlocked', 'updatedAt'
+               'megaDeerChampionUnlocked', 'dailyStreakCount', 'lastStreakDate',
+               'walletPinHash', 'walletPinSalt', 'referralRewardPaidToReferrer',
+               'updatedAt'
              ]);
     }
 
     function transferCreditMatches(tr, userId, d, prev) {
       return tr.senderUid == request.auth.uid &&
              tr.recipientUid == userId &&
-             tr.amount > 0 &&
-             d.deerCoins == prev.deerCoins + tr.amount &&
+             tr.amount is int && tr.amount > 0 &&
+             tr.get('feeAmount', 0) is int &&
+             tr.get('feeAmount', 0) >= 0 &&
+             tr.get('netReceivedAmount', tr.amount) is int &&
+             tr.get('netReceivedAmount', tr.amount) > 0 &&
+             tr.get('netReceivedAmount', tr.amount) == tr.amount - tr.get('feeAmount', 0) &&
+             d.deerCoins == prev.deerCoins + tr.get('netReceivedAmount', tr.amount) &&
              (
-               (tr.coinType == 'PURCHASED' && d.get('purchasedCoins', 0) == prev.get('purchasedCoins', 0) + tr.amount && d.get('rewardCoins', 0) == prev.get('rewardCoins', 0)) ||
-               (tr.coinType == 'REWARD' && d.get('rewardCoins', 0) == prev.get('rewardCoins', 0) + tr.amount && d.get('purchasedCoins', 0) == prev.get('purchasedCoins', 0))
+               (tr.coinType == 'PURCHASED' &&
+                 d.get('purchasedCoins', 0) == prev.get('purchasedCoins', 0) + tr.get('netReceivedAmount', tr.amount) &&
+                 d.get('rewardCoins', 0) == prev.get('rewardCoins', 0)) ||
+               (tr.coinType == 'REWARD' &&
+                 d.get('rewardCoins', 0) == prev.get('rewardCoins', 0) + tr.get('netReceivedAmount', tr.amount) &&
+                 d.get('purchasedCoins', 0) == prev.get('purchasedCoins', 0))
              );
     }
 
@@ -1071,6 +1147,20 @@ service cloud.firestore {
              transferCreditMatches(getAfter(/databases/$(database)/documents/coinTransfers/$(d.lastTransferId)).data, userId, d, prev) &&
              d.diff(prev).affectedKeys().hasOnly([
                'purchasedCoins', 'rewardCoins', 'deerCoins', 'lastTransferId', 'updatedAt'
+             ]);
+    }
+
+    function isReferrerBonusUpdate(userId, d, prev) {
+      return prev.get('walletFrozen', false) == false &&
+             !exists(/databases/$(database)/documents/referralBonuses/$(request.auth.uid)) &&
+             existsAfter(/databases/$(database)/documents/referralBonuses/$(request.auth.uid)) &&
+             getAfter(/databases/$(database)/documents/referralBonuses/$(request.auth.uid)).data.referrerUid == userId &&
+             getAfter(/databases/$(database)/documents/referralBonuses/$(request.auth.uid)).data.refereeUid == request.auth.uid &&
+             d.deerCoins == prev.deerCoins + getAfter(/databases/$(database)/documents/referralBonuses/$(request.auth.uid)).data.coinsAwarded &&
+             d.get('rewardCoins', 0) == prev.get('rewardCoins', 0) + getAfter(/databases/$(database)/documents/referralBonuses/$(request.auth.uid)).data.coinsAwarded &&
+             d.totalCoinsEarned == prev.totalCoinsEarned + getAfter(/databases/$(database)/documents/referralBonuses/$(request.auth.uid)).data.coinsAwarded &&
+             d.diff(prev).affectedKeys().hasOnly([
+               'deerCoins', 'rewardCoins', 'totalCoinsEarned', 'updatedAt'
              ]);
     }
 
@@ -1101,7 +1191,7 @@ service cloud.firestore {
                        incoming().createdAt == existing().createdAt &&
                        (
                          (isOwner(userId) && isOwnerUserUpdate(userId, incoming(), existing())) ||
-                         (!isOwner(userId) && isRecipientTransferUpdate(userId, incoming(), existing())) ||
+                         (!isOwner(userId) && (isRecipientTransferUpdate(userId, incoming(), existing()) || isReferrerBonusUpdate(userId, incoming(), existing()))) ||
                          isAdmin()
                        );
       allow delete: if isOwner(userId) || isAdmin();
@@ -1170,7 +1260,7 @@ service cloud.firestore {
         allow get, list: if isOwner(userId) || isAdmin();
         allow create: if isOwner(userId) && isValidId(claimId) &&
                          isCoinEarningEnabled() &&
-                         incoming().claimType in ['DAILY_LOGIN', 'CHALLENGE', 'WEEKLY_COMP', 'PURCHASE_BONUS', 'SPECIAL_EVENT', 'REFERRAL'] &&
+                         incoming().claimType in ['DAILY_LOGIN', 'DAILY_STREAK', 'CHALLENGE', 'WEEKLY_COMP', 'PURCHASE_BONUS', 'SPECIAL_EVENT', 'REFERRAL'] &&
                          isValidPromoClaimAmount(userId, incoming().claimType, incoming().coinsAwarded, incoming().get('referenceId', '')) &&
                          incoming().claimedAt == request.time &&
                          incoming().keys().hasAll(['claimType', 'coinsAwarded', 'claimedAt']) &&
@@ -1194,7 +1284,17 @@ service cloud.firestore {
                              existsAfter(/databases/$(database)/documents/coinTransfers/$(incoming().referenceId)) &&
                              getAfter(/databases/$(database)/documents/coinTransfers/$(incoming().referenceId)).data.senderUid == request.auth.uid &&
                              getAfter(/databases/$(database)/documents/coinTransfers/$(incoming().referenceId)).data.recipientUid == userId &&
-                             getAfter(/databases/$(database)/documents/coinTransfers/$(incoming().referenceId)).data.amount == incoming().amount
+                             getAfter(/databases/$(database)/documents/coinTransfers/$(incoming().referenceId)).data.get('netReceivedAmount', getAfter(/databases/$(database)/documents/coinTransfers/$(incoming().referenceId)).data.amount) == incoming().amount
+                           ) ||
+                           (
+                             !isOwner(userId) &&
+                             incoming().txType == 'EARN' &&
+                             incoming().amount > 0 &&
+                             'referenceId' in incoming() &&
+                             txId == ('ref_bonus_' + request.auth.uid) &&
+                             existsAfter(/databases/$(database)/documents/referralBonuses/$(request.auth.uid)) &&
+                             getAfter(/databases/$(database)/documents/referralBonuses/$(request.auth.uid)).data.referrerUid == userId &&
+                             getAfter(/databases/$(database)/documents/referralBonuses/$(request.auth.uid)).data.coinsAwarded == incoming().amount
                            ) ||
                            (
                              isOwner(userId) &&
@@ -1220,7 +1320,9 @@ service cloud.firestore {
                                  incoming().amount < 0 &&
                                  'referenceId' in incoming() &&
                                  txId == ('transfer_out_' + incoming().referenceId) &&
-                                 existsAfter(/databases/$(database)/documents/coinTransfers/$(incoming().referenceId))
+                                 existsAfter(/databases/$(database)/documents/coinTransfers/$(incoming().referenceId)) &&
+                                 getAfter(/databases/$(database)/documents/coinTransfers/$(incoming().referenceId)).data.senderUid == userId &&
+                                 getAfter(/databases/$(database)/documents/coinTransfers/$(incoming().referenceId)).data.amount == -incoming().amount
                                )
                              )
                            )

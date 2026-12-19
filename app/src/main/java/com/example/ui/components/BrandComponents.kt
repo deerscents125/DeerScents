@@ -36,6 +36,8 @@ import androidx.compose.material.icons.filled.ContentCut
 import androidx.compose.material.icons.filled.DirectionsRun
 import androidx.compose.material.icons.filled.Foundation
 import androidx.compose.material.icons.filled.GridView
+import androidx.compose.material.icons.filled.Groups
+import androidx.compose.material.icons.filled.NorthEast
 import androidx.compose.material.icons.filled.SportsEsports
 import androidx.compose.material.icons.filled.Water
 import androidx.compose.material.icons.filled.WaterDrop
@@ -63,7 +65,9 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.runtime.remember
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
@@ -73,6 +77,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import coil.compose.rememberAsyncImagePainter
+import coil.request.ImageRequest
 import com.example.R
 import com.example.data.model.ArcadeGameId
 import com.example.data.model.Product
@@ -211,6 +216,16 @@ fun GameIconBadge(
         ArcadeGameId.ROYAL_VILLAGE -> Triple(
             listOf(Color(0xFF1B4D25), Color(0xFF2E7D32)),
             Icons.Filled.Foundation,
+            LuxuryGold
+        )
+        ArcadeGameId.DEER_ARROWS -> Triple(
+            listOf(Color(0xFF0A0F1E), Color(0xFF1A2A52)),
+            Icons.Filled.NorthEast,
+            LuxuryGold
+        )
+        ArcadeGameId.DEER_LAKE_DUO -> Triple(
+            listOf(Color(0xFF062C43), Color(0xFF145DA0)),
+            Icons.Filled.Groups,
             LuxuryGold
         )
     }
@@ -900,8 +915,18 @@ fun DeerScentsSideCornerPerfumeBadge(
             shadowElevation = 4.dp,
             modifier = Modifier.size(size)
         ) {
+            val context = LocalContext.current
+            val targetPx = with(LocalDensity.current) { size.roundToPx().coerceAtLeast(64) }
+            val imageRequest = remember(context, entry.drawableRes, targetPx) {
+                ImageRequest.Builder(context)
+                    .data(entry.drawableRes)
+                    .size(targetPx)
+                    .allowRgb565(true)
+                    .crossfade(false)
+                    .build()
+            }
             AsyncImage(
-                model = entry.drawableRes,
+                model = imageRequest,
                 contentDescription = "DEER SCENTS ${entry.title}",
                 contentScale = ContentScale.Crop,
                 modifier = Modifier

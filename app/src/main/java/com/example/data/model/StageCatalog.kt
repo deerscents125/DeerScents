@@ -644,6 +644,75 @@ object StageCatalog {
                 )
             }
 
+            ArcadeGameId.DEER_ARROWS -> {
+                val arrowCount = when {
+                    stage <= 5 -> (stage + 2).coerceAtMost(5)
+                    tier == StageTier.BOSS_100 -> 28
+                    tier == StageTier.SPECIAL_10 -> (10 + stage / 50).coerceAtMost(24)
+                    else -> (6 + stage / 32).coerceIn(6, 32)
+                }
+                val hearts = if (tier == StageTier.BOSS_100) 2 else 3
+                val prefix = when (tier) {
+                    StageTier.BOSS_100 -> "Boss Citadel #$chapter"
+                    StageTier.SPECIAL_10 -> "Special Silhouette #$stage"
+                    StageTier.STANDARD -> "Arrow Escape"
+                }
+                val obj = when (tier) {
+                    StageTier.BOSS_100 -> "Boss Puzzle (2 Hearts): Clear $arrowCount arrows on a 12×12 obsidian board"
+                    StageTier.SPECIAL_10 -> "Special Shape: Solve the themed outline in ${atmosphere.label}"
+                    StageTier.STANDARD -> "Slide all $arrowCount golden arrows clear (${hearts} hearts)"
+                }
+                StageSpec(
+                    game = game,
+                    stageNumber = stage,
+                    chapterNumber = chapter,
+                    title = "Stage $stage • $prefix",
+                    environmentName = scenery.name,
+                    scenery = scenery,
+                    objectiveText = obj,
+                    tier = tier,
+                    difficultyFactor = difficulty,
+                    durationSec = durationSec,
+                    checkpointFractions = checkpoints,
+                    targetGoalValue = arrowCount,
+                    secondaryLimitValue = hearts,
+                    deterministicSeed = seed,
+                    baseRewardCoins = rewardCoins
+                )
+            }
+
+            ArcadeGameId.DEER_LAKE_DUO -> {
+                val targetMeters = (durationSec * (3.2f + progress * 1.4f)).roundToInt().coerceIn(130, 500)
+                val dropGoal = (6 + (stage / 35)).coerceIn(6, 32)
+                val prefix = when (tier) {
+                    StageTier.BOSS_100 -> "Giant Pike Boss #$chapter"
+                    StageTier.SPECIAL_10 -> "Co-Op Puzzle #$stage"
+                    StageTier.STANDARD -> "Lake Dock Run"
+                }
+                val obj = when (tier) {
+                    StageTier.BOSS_100 -> "Boss Chase: Outrun the Giant Pike & reach ${targetMeters}m together"
+                    StageTier.SPECIAL_10 -> "Special Co-Op: Clear team gates & gather $dropGoal Deer Drops"
+                    StageTier.STANDARD -> "${atmosphere.label} • Cross ${targetMeters}m wooden dock with $dropGoal Deer Drops"
+                }
+                StageSpec(
+                    game = game,
+                    stageNumber = stage,
+                    chapterNumber = chapter,
+                    title = "Stage $stage • $prefix",
+                    environmentName = scenery.name,
+                    scenery = scenery,
+                    objectiveText = obj,
+                    tier = tier,
+                    difficultyFactor = difficulty,
+                    durationSec = durationSec,
+                    checkpointFractions = checkpoints,
+                    targetGoalValue = targetMeters,
+                    secondaryLimitValue = dropGoal,
+                    deterministicSeed = seed,
+                    baseRewardCoins = rewardCoins
+                )
+            }
+
             ArcadeGameId.ESSENCE_CATCH -> StageSpec(
                 game = game,
                 stageNumber = stage,

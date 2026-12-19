@@ -1,8 +1,8 @@
 package com.example.ui.components
 
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.scaleIn
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -37,9 +37,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import coil.compose.AsyncImage
+import coil.request.ImageRequest
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -60,10 +62,29 @@ import kotlinx.coroutines.delay
 fun BrandedSplashOverlay(
     onFinished: () -> Unit
 ) {
-    var visible by remember { mutableStateOf(false) }
+    val context = LocalContext.current
+    var showCornerFrame by remember { mutableStateOf(false) }
+    var heroReady by remember { mutableStateOf(false) }
+    val heroAlpha by animateFloatAsState(
+        targetValue = if (heroReady) 1f else 0f,
+        animationSpec = tween(durationMillis = 280),
+        label = "splashHeroAlpha"
+    )
+    val heroRequest = remember(context) {
+        ImageRequest.Builder(context)
+            .data(R.drawable.img_deer_scents_aroma_front)
+            .size(1080)
+            .allowRgb565(true)
+            .crossfade(false)
+            .build()
+    }
+
     LaunchedEffect(Unit) {
-        visible = true
-        delay(1200L)
+        withFrameNanos { }
+        heroReady = true
+        delay(80L)
+        showCornerFrame = true
+        delay(950L)
         onFinished()
     }
 
@@ -73,48 +94,48 @@ fun BrandedSplashOverlay(
             .background(RoyalBlueDeep),
         contentAlignment = Alignment.Center
     ) {
-        AnimatedVisibility(
-            visible = visible,
-            enter = fadeIn() + scaleIn(initialScale = 0.96f),
-            modifier = Modifier.fillMaxSize()
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .graphicsLayer { alpha = heroAlpha }
         ) {
-            Box(modifier = Modifier.fillMaxSize()) {
-                AsyncImage(
-                    model = R.drawable.img_deer_scents_aroma_front,
-                    contentDescription = "DEER SCENTS AROMA official front showcase",
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier.fillMaxSize()
-                )
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .background(
-                            Brush.verticalGradient(
-                                colors = listOf(
-                                    RoyalBlueDeep.copy(alpha = 0.08f),
-                                    RoyalBlueDeep.copy(alpha = 0.02f),
-                                    RoyalBlueDeep.copy(alpha = 0.55f)
-                                )
+            AsyncImage(
+                model = heroRequest,
+                contentDescription = "DEER SCENTS AROMA official front showcase",
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize()
+            )
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(
+                        Brush.verticalGradient(
+                            colors = listOf(
+                                RoyalBlueDeep.copy(alpha = 0.08f),
+                                RoyalBlueDeep.copy(alpha = 0.02f),
+                                RoyalBlueDeep.copy(alpha = 0.55f)
                             )
                         )
-                        .windowInsetsPadding(WindowInsets.safeDrawing)
-                        .padding(bottom = 28.dp),
-                    contentAlignment = Alignment.BottomCenter
-                ) {
+                    )
+                    .windowInsetsPadding(WindowInsets.safeDrawing)
+                    .padding(bottom = 28.dp),
+                contentAlignment = Alignment.BottomCenter
+            ) {
+                if (showCornerFrame) {
                     DeerScentsCornerPerfumeFrame(
                         showSideRails = true,
                         badgeSize = 42.dp,
                         showLabels = true
                     )
-                    Text(
-                        text = "DEER SCENTS • LUXURY PERFUMERY & GAMING ATELIER",
-                        style = MaterialTheme.typography.labelMedium.copy(
-                            color = LuxuryGold,
-                            fontWeight = FontWeight.Bold
-                        ),
-                        textAlign = TextAlign.Center
-                    )
                 }
+                Text(
+                    text = "DEER SCENTS • LUXURY PERFUMERY & GAMING ATELIER",
+                    style = MaterialTheme.typography.labelMedium.copy(
+                        color = LuxuryGold,
+                        fontWeight = FontWeight.Bold
+                    ),
+                    textAlign = TextAlign.Center
+                )
             }
         }
     }

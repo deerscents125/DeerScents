@@ -61,6 +61,8 @@ fun AdminRewardsVipTab(
     var silverText by remember(appSettings.vipSilverThreshold) { mutableStateOf(appSettings.vipSilverThreshold.toString()) }
     var goldText by remember(appSettings.vipGoldThreshold) { mutableStateOf(appSettings.vipGoldThreshold.toString()) }
     var platinumText by remember(appSettings.vipPlatinumThreshold) { mutableStateOf(appSettings.vipPlatinumThreshold.toString()) }
+    var royalText by remember(appSettings.vipRoyalThreshold) { mutableStateOf(appSettings.vipRoyalThreshold.toString()) }
+    var imperialText by remember(appSettings.vipImperialThreshold) { mutableStateOf(appSettings.vipImperialThreshold.toString()) }
 
     var showRewardDialog by remember { mutableStateOf(false) }
     var editingReward by remember { mutableStateOf<RewardCatalogItem?>(null) }
@@ -79,7 +81,7 @@ fun AdminRewardsVipTab(
         item {
             Card(shape = RoundedCornerShape(16.dp), colors = CardDefaults.cardColors(containerColor = AlabasterSurface), border = BorderStroke(1.dp, SoftBorder)) {
                 Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("VIP Level Lifetime Earned Thresholds", style = MaterialTheme.typography.titleSmall.copy(color = RoyalBlue, fontWeight = FontWeight.Bold))
+                    Text("Loyalty Level Lifetime Earned Thresholds", style = MaterialTheme.typography.titleSmall.copy(color = RoyalBlue, fontWeight = FontWeight.Bold))
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         OutlinedTextField(
                             value = silverText,
@@ -98,9 +100,27 @@ fun AdminRewardsVipTab(
                             modifier = Modifier.weight(1f)
                         )
                         OutlinedTextField(
+                            value = royalText,
+                            onValueChange = { royalText = it.filter { c -> c.isDigit() } },
+                            label = { Text("Royal") },
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                            singleLine = true,
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedTextField(
+                            value = imperialText,
+                            onValueChange = { imperialText = it.filter { c -> c.isDigit() } },
+                            label = { Text("Imperial") },
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                            singleLine = true,
+                            modifier = Modifier.weight(1f)
+                        )
+                        OutlinedTextField(
                             value = platinumText,
                             onValueChange = { platinumText = it.filter { c -> c.isDigit() } },
-                            label = { Text("Platinum") },
+                            label = { Text("Legacy Plat.") },
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                             singleLine = true,
                             modifier = Modifier.weight(1f)
@@ -112,13 +132,15 @@ fun AdminRewardsVipTab(
                                 appSettings.copy(
                                     vipSilverThreshold = (silverText.toLongOrNull() ?: 500L).coerceAtLeast(100L),
                                     vipGoldThreshold = (goldText.toLongOrNull() ?: 2000L).coerceAtLeast(200L),
-                                    vipPlatinumThreshold = (platinumText.toLongOrNull() ?: 5000L).coerceAtLeast(500L)
+                                    vipPlatinumThreshold = (platinumText.toLongOrNull() ?: 5000L).coerceAtLeast(500L),
+                                    vipRoyalThreshold = (royalText.toLongOrNull() ?: 10000L).coerceAtLeast(1000L),
+                                    vipImperialThreshold = (imperialText.toLongOrNull() ?: 25000L).coerceAtLeast(2000L)
                                 )
                             )
                         },
                         colors = ButtonDefaults.buttonColors(containerColor = RoyalBlue),
                         modifier = Modifier.fillMaxWidth()
-                    ) { Text("Save VIP Thresholds") }
+                    ) { Text("Save Level Thresholds") }
                 }
             }
         }
@@ -207,7 +229,7 @@ fun AdminRewardsVipTab(
                     }
                     OutlinedTextField(value = discountText, onValueChange = { discountText = it.filter { c -> c.isDigit() } }, label = { Text("Discount Value PKR") }, singleLine = true)
                     LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        items(listOf("Bronze", "Silver", "Gold", "Platinum")) { tier ->
+                        items(listOf("Bronze", "Silver", "Gold", "Royal", "Imperial")) { tier ->
                             FilterChip(selected = vip == tier, onClick = { vip = tier }, label = { Text(tier) })
                         }
                     }

@@ -39,6 +39,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import com.example.data.model.AppSettings
 import com.example.data.model.ArcadeGameId
 import com.example.data.model.GameConfig
 import com.example.data.model.Tournament
@@ -59,9 +60,17 @@ fun AdminGamesConfigTab(
         difficultyMultiplier: Double,
         baseCoinReward: Long,
         dailyMissionText: String
-    ) -> Unit
+    ) -> Unit,
+    appSettings: AppSettings = AppSettings(),
+    onSaveAppSettings: (AppSettings) -> Unit = {}
 ) {
     val cfgMap = gameConfigs.associateBy { it.gameId }
+    var hintCostText by remember(appSettings.deerArrowsHintCostCoins) {
+        mutableStateOf(appSettings.deerArrowsHintCostCoins.toString())
+    }
+    var freeHintsText by remember(appSettings.deerArrowsFreeHintsPerDay) {
+        mutableStateOf(appSettings.deerArrowsFreeHintsPerDay.toString())
+    }
     LazyColumn(
         contentPadding = PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -76,6 +85,51 @@ fun AdminGamesConfigTab(
                 text = "Enable/disable games, tune difficulty scaling (0.5x–2.5x), and customize daily missions. Note: Every unique stage cleared awards strictly +1 Deer Coin per policy.",
                 style = MaterialTheme.typography.bodySmall.copy(color = InkSecondary)
             )
+        }
+        item {
+            Card(
+                shape = RoundedCornerShape(16.dp),
+                colors = CardDefaults.cardColors(containerColor = PureWhite),
+                border = BorderStroke(1.dp, ElectricBlue.copy(alpha = 0.4f)),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = "DEER ARROWS • Hint Economy",
+                        style = MaterialTheme.typography.titleSmall.copy(color = RoyalBlue, fontWeight = FontWeight.Bold)
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedTextField(
+                            value = hintCostText,
+                            onValueChange = { hintCostText = it.filter { c -> c.isDigit() } },
+                            label = { Text("Hint Cost (Coins)") },
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                            singleLine = true,
+                            modifier = Modifier.weight(1f)
+                        )
+                        OutlinedTextField(
+                            value = freeHintsText,
+                            onValueChange = { freeHintsText = it.filter { c -> c.isDigit() } },
+                            label = { Text("Free Hints / Day") },
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                            singleLine = true,
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                    Button(
+                        onClick = {
+                            onSaveAppSettings(
+                                appSettings.copy(
+                                    deerArrowsHintCostCoins = (hintCostText.toLongOrNull() ?: 5L).coerceIn(1L, 500L),
+                                    deerArrowsFreeHintsPerDay = (freeHintsText.toLongOrNull() ?: 3L).coerceIn(0L, 20L)
+                                )
+                            )
+                        },
+                        colors = ButtonDefaults.buttonColors(containerColor = ElectricBlue),
+                        modifier = Modifier.fillMaxWidth()
+                    ) { Text("Save DEER ARROWS Hint Settings") }
+                }
+            }
         }
         items(ArcadeGameId.entries, key = { it.id }) { game ->
             val existing = cfgMap[game.id]

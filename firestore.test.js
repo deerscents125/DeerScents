@@ -16,7 +16,8 @@ let testEnv;
 const PROJECT_ID = process.env.GCP_PROJECT || "demo-no-project";
 const ALICE_UID = "alice_123";
 const BOB_UID = "bob_456";
-const ADMIN_UID = "super_admin_789";
+const ADMIN_UID = "owner_uid_789";
+const OWNER_EMAIL = "deerscents125@gmail.com";
 
 const [emulatorHost, emulatorPortStr] = (process.env.FIRESTORE_EMULATOR_HOST || "127.0.0.1:8085").split(":");
 const emulatorPort = parseInt(emulatorPortStr, 10);
@@ -47,14 +48,14 @@ beforeEach(async () => {
 
 function adminContext() {
   return testEnv.authenticatedContext(ADMIN_UID, {
-    email: "founder@example.com",
+    email: OWNER_EMAIL,
     email_verified: true,
   });
 }
 
 function unverifiedContext() {
   return testEnv.authenticatedContext("unverified_001", {
-    email: "unverified@example.com",
+    email: OWNER_EMAIL,
     email_verified: false,
   });
 }
@@ -68,40 +69,23 @@ async function setupAndUnlockOwnerSession(adminDb, fieldValue) {
   const proofHex = "a".repeat(64);
   const serverHash = sha256Hex(proofHex);
 
-  // Initial Super Admin atomic claim (no hardcoded email in rules!)
-  const claimBatch = adminDb.batch();
-  claimBatch.set(adminDb.collection("adminSecurity").doc("super_admin"), {
-    superAdminUid: ADMIN_UID,
-    email: "founder@example.com",
-    roleLabel: "Super Admin",
-    createdAt: fieldValue.serverTimestamp(),
-  });
-  claimBatch.set(adminDb.collection("adminSecurity").doc("bootstrap_status"), {
-    claimed: true,
-    updatedAt: fieldValue.serverTimestamp(),
-  });
-  claimBatch.set(adminDb.collection("admins").doc(ADMIN_UID), {
-    userId: ADMIN_UID,
-    email: "founder@example.com",
-    roleLabel: "Super Admin",
-    permissions: ["all", "catalog", "orders", "gifts", "coins", "security"],
-    createdAt: fieldValue.serverTimestamp(),
-  });
-  claimBatch.set(adminDb.collection("adminSecurity").doc("owner_meta"), {
+  // Atomic owner PIN setup (owner_meta + owner_secret) directly by verified deerscents125@gmail.com
+  const pinBatch = adminDb.batch();
+  pinBatch.set(adminDb.collection("adminSecurity").doc("owner_meta"), {
     initialized: true,
     kdfSalt: salt,
     attemptCount: 0,
     failedAttempts: 0,
     updatedAt: fieldValue.serverTimestamp(),
   });
-  claimBatch.set(adminDb.collection("adminSecurity").doc("owner_secret"), {
+  pinBatch.set(adminDb.collection("adminSecurity").doc("owner_secret"), {
     ownerUid: ADMIN_UID,
     pinServerHash: serverHash,
     updatedAt: fieldValue.serverTimestamp(),
   });
-  await assertSucceeds(claimBatch.commit());
+  await assertSucceeds(pinBatch.commit());
 
-  // Even Super Admin cannot read owner_secret back
+  // Even owner cannot read owner_secret back
   await assertFails(adminDb.collection("adminSecurity").doc("owner_secret").get());
 
   // Server rate-limit attempt tick (attempt 1)
@@ -206,48 +190,62 @@ test("Unauthenticated user cannot read or write products, users, ludoRooms, orde
   await assertFails(unauthDb.collection("ludoRooms").where("status", "==", "waiting").get());
   await assertFails(unauthDb.collection("orders").where("userId", "==", ALICE_UID).get());
   await assertFails(unauthDb.collection("adminSecurity").doc("owner_meta").get());
-  await assertFails(unauthDb.collection("adminSecurity").doc("bootstrap_status").get());
+  await assertFails(unauthDb.collection("adminSecurity").doc("owner_secret").get());
 });
 
-test("Initial Super Admin claim binds once, blocks subsequent hijackers, and requires 2FA PIN unlock", async () => {
+test("Verified deerscents125@gmail.com sets PIN & unlocks session; unverified/other users blocked; extra admins supported", async () => {
   const now = new Date(Date.now() - 1000);
   const adminDb = adminContext().firestore();
   const unverifiedDb = unverifiedContext().firestore();
   const aliceDb = testEnv.authenticatedContext(ALICE_UID, { email: "alice@example.com", email_verified: true }).firestore();
+  const salt = "0123456789abcdef0123456789abcdef";
 
-  // Unverified user cannot claim Super Admin
+  // Unverified owner email cannot read or write owner_meta
+  await assertFails(unverifiedDb.collection("adminSecurity").doc("owner_meta").get());
   await assertFails(
-    unverifiedDb.collection("adminSecurity").doc("super_admin").set({
-      superAdminUid: "unverified_001",
-      email: "unverified@example.com",
-      roleLabel: "Super Admin",
-      createdAt: FieldValue.serverTimestamp(),
-    })
-  );
-
-  // Legitimate verified founder claims initial Super Admin and unlocks 2FA PIN session
-  await setupAndUnlockOwnerSession(adminDb, FieldValue);
-
-  // Second user cannot re-claim super_admin or bootstrap_status
-  await assertFails(
-    aliceDb.collection("adminSecurity").doc("super_admin").set({
-      superAdminUid: ALICE_UID,
-      email: "alice@example.com",
-      roleLabel: "Super Admin",
-      createdAt: FieldValue.serverTimestamp(),
-    })
-  );
-  await assertFails(
-    aliceDb.collection("adminSecurity").doc("bootstrap_status").set({
-      claimed: true,
+    unverifiedDb.collection("adminSecurity").doc("owner_meta").set({
+      initialized: true,
+      kdfSalt: salt,
+      attemptCount: 0,
+      failedAttempts: 0,
       updatedAt: FieldValue.serverTimestamp(),
     })
   );
 
-  // Normal customer cannot create admin records or write products
+  // Other verified users cannot read or write owner_meta
+  await assertFails(aliceDb.collection("adminSecurity").doc("owner_meta").get());
+  await assertFails(
+    aliceDb.collection("adminSecurity").doc("owner_meta").set({
+      initialized: true,
+      kdfSalt: salt,
+      attemptCount: 0,
+      failedAttempts: 0,
+      updatedAt: FieldValue.serverTimestamp(),
+    })
+  );
+
+  // Verified owner creates PIN atomically and unlocks server session
+  await setupAndUnlockOwnerSession(adminDb, FieldValue);
+
+  // Owner can add an extra admin in admins/{uid}
+  await assertSucceeds(
+    adminDb.collection("admins").doc(BOB_UID).set({
+      userId: BOB_UID,
+      email: "bob@example.com",
+      roleLabel: "Catalog Admin",
+      permissions: ["catalog", "orders"],
+      createdAt: FieldValue.serverTimestamp(),
+    })
+  );
+  // Extra admin can read owner_meta to enter the PIN gate
+  const bobDb = testEnv.authenticatedContext(BOB_UID, { email: "bob@example.com", email_verified: true }).firestore();
+  await assertSucceeds(bobDb.collection("adminSecurity").doc("owner_meta").get());
+
+  // Normal customer cannot read owner_meta or write products
+  await assertFails(aliceDb.collection("adminSecurity").doc("owner_meta").get());
   await assertFails(aliceDb.collection("products").doc("megamare_50ml").set(validProductPayload(now, now)));
 
-  // Unlocked Super Admin manages catalog, configs, appSettings, and immutable audit logs
+  // Unlocked primary admin manages catalog, configs, appSettings, and immutable audit logs
   await assertSucceeds(adminDb.collection("products").doc("megamare_50ml").set(validProductPayload(now, now)));
   await assertSucceeds(
     adminDb.collection("appSettings").doc("admob_global").set({
@@ -801,4 +799,410 @@ test("Super Admin wallet governance (freeze/unfreeze, purchased coin credit) and
     })
   );
 });
+
+test("Old owner_secret safely blocks overwriting until deleted, and bootstrap_status/super_admin are locked out", async () => {
+  const oldTs = new Date(Date.now() - 60 * 60 * 1000);
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    const db = ctx.firestore();
+    await db.collection("adminSecurity").doc("owner_secret").set({
+      ownerUid: "old_uid_999",
+      pinServerHash: "c".repeat(64),
+      updatedAt: oldTs,
+    });
+  });
+
+  const adminDb = adminContext().firestore();
+  const salt = "0123456789abcdef0123456789abcdef";
+
+  // Old owner_secret safely blocks creating a duplicate/overwriting PIN without unlocking or deleting it first
+  const batch = adminDb.batch();
+  batch.set(adminDb.collection("adminSecurity").doc("owner_meta"), {
+    initialized: true,
+    kdfSalt: salt,
+    attemptCount: 0,
+    failedAttempts: 0,
+    updatedAt: FieldValue.serverTimestamp(),
+  });
+  batch.set(adminDb.collection("adminSecurity").doc("owner_secret"), {
+    ownerUid: ADMIN_UID,
+    pinServerHash: sha256Hex("a".repeat(64)),
+    updatedAt: FieldValue.serverTimestamp(),
+  });
+  await assertFails(batch.commit());
+
+  // bootstrap_status and super_admin are no longer accessible
+  await assertFails(adminDb.collection("adminSecurity").doc("bootstrap_status").get());
+  await assertFails(adminDb.collection("adminSecurity").doc("super_admin").get());
+});
+
+test("Deer Coin Wallet: transfer fee math, min/max, account age, kill switch, cross-user guard, and ledger immutability", async () => {
+  const twoDaysAgo = new Date(Date.now() - 48 * 60 * 60 * 1000);
+  const oneHourAgo = new Date(Date.now() - 60 * 60 * 1000);
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID, { email: "alice@example.com", email_verified: true }).firestore();
+  const bobDb = testEnv.authenticatedContext(BOB_UID, { email: "bob@example.com", email_verified: true }).firestore();
+  const adminDb = adminContext().firestore();
+
+  await setupAndUnlockOwnerSession(adminDb, FieldValue);
+  await assertSucceeds(
+    adminDb.collection("appSettings").doc("admob_global").set({
+      bannerEnabled: true,
+      interstitialEnabled: true,
+      rewardedEnabled: true,
+      interstitialFrequency: 3,
+      dailyCoinCap: 500,
+      giftCoinThreshold: 5000,
+      coinEarningEnabled: true,
+      coinBuyingEnabled: true,
+      coinTransfersEnabled: true,
+      allowRewardCoinTransfers: true,
+      allowPurchasedCoinTransfers: true,
+      coinRedemptionEnabled: true,
+      cashWithdrawalEnabled: false,
+      dailyLoginRewardCoins: 5,
+      dailyStreakBonusCoins: 7,
+      minTransferCoins: 10,
+      maxSingleTransferCoins: 200,
+      dailyTransferLimitCoins: 500,
+      maxTransfersPerDay: 5,
+      transferFeePercent: 5,
+      minAccountAgeHours: 24,
+      referralGamesRequired: 3,
+      referralRewardCoins: 30,
+      vipRoyalThreshold: 10000,
+      vipImperialThreshold: 25000,
+      updatedAt: FieldValue.serverTimestamp(),
+    })
+  );
+
+  // Seed Alice (48h old, 300 reward coins) and Bob (1h old, 20 reward coins)
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    const db = ctx.firestore();
+    await db.collection("users").doc(ALICE_UID).set({
+      ...validZeroUser(ALICE_UID, "Alice Khan", twoDaysAgo),
+      deerCoins: 300,
+      rewardCoins: 300,
+      totalCoinsEarned: 300,
+    });
+    await db.collection("users").doc(BOB_UID).set({
+      ...validZeroUser(BOB_UID, "Bob Ali", oneHourAgo),
+      deerCoins: 20,
+      rewardCoins: 20,
+      totalCoinsEarned: 20,
+    });
+  });
+
+  // Royal & Imperial levels allowed in walletDirectory
+  await assertSucceeds(
+    aliceDb.collection("walletDirectory").doc(ALICE_UID).set({
+      userId: ALICE_UID,
+      displayName: "Alice Khan",
+      referralCode: "DS-ALICE1",
+      walletFrozen: false,
+      accountRestricted: false,
+      vipLevel: "Royal",
+      maskedEmail: "al***@example.com",
+      createdAtMs: twoDaysAgo.getTime(),
+      updatedAt: FieldValue.serverTimestamp(),
+    })
+  );
+  await assertSucceeds(
+    bobDb.collection("walletDirectory").doc(BOB_UID).set({
+      userId: BOB_UID,
+      displayName: "Bob Ali",
+      referralCode: "DS-BOB456",
+      walletFrozen: false,
+      accountRestricted: false,
+      vipLevel: "Imperial",
+      maskedEmail: "bo***@example.com",
+      createdAtMs: oneHourAgo.getTime(),
+      updatedAt: FieldValue.serverTimestamp(),
+    })
+  );
+
+  // Helper to build a transfer batch
+  function buildTransferBatch(db, senderUid, recipientUid, trId, amount, fee, net, includeInLedger = true) {
+    const b = db.batch();
+    b.set(db.collection("coinTransfers").doc(trId), {
+      senderUid,
+      senderName: "Sender",
+      recipientUid,
+      recipientName: "Recipient",
+      coinType: "REWARD",
+      amount,
+      feeAmount: fee,
+      feePercentApplied: 5,
+      netReceivedAmount: net,
+      note: "Test fee transfer",
+      idempotencyKey: trId,
+      status: "completed",
+      suspiciousFlag: false,
+      disputeStatus: "none",
+      createdAt: FieldValue.serverTimestamp(),
+      updatedAt: FieldValue.serverTimestamp(),
+    });
+    b.update(db.collection("users").doc(senderUid), {
+      deerCoins: FieldValue.increment(-amount),
+      rewardCoins: FieldValue.increment(-amount),
+      lastTransferId: trId,
+      updatedAt: FieldValue.serverTimestamp(),
+    });
+    b.update(db.collection("users").doc(recipientUid), {
+      deerCoins: FieldValue.increment(net),
+      rewardCoins: FieldValue.increment(net),
+      lastTransferId: trId,
+      updatedAt: FieldValue.serverTimestamp(),
+    });
+    b.set(db.collection("users").doc(senderUid).collection("coinTransactions").doc(`transfer_out_${trId}`), {
+      title: "Sent Coins",
+      amount: -amount,
+      txType: "TRANSFER_OUT",
+      coinType: "REWARD",
+      source: "p2p_transfer",
+      referenceId: trId,
+      createdAt: FieldValue.serverTimestamp(),
+    });
+    if (includeInLedger) {
+      b.set(db.collection("users").doc(recipientUid).collection("coinTransactions").doc(`transfer_in_${trId}`), {
+        title: "Received Coins",
+        amount: net,
+        txType: "TRANSFER_IN",
+        coinType: "REWARD",
+        source: "p2p_transfer",
+        referenceId: trId,
+        createdAt: FieldValue.serverTimestamp(),
+      });
+    }
+    return b;
+  }
+
+  // Self-transfer denied
+  await assertFails(buildTransferBatch(aliceDb, ALICE_UID, ALICE_UID, "tr_self", 20, 1, 19).commit());
+  // Below min (min=10) denied
+  await assertFails(buildTransferBatch(aliceDb, ALICE_UID, BOB_UID, "tr_low", 5, 0, 5).commit());
+  // Above max (max=200) denied
+  await assertFails(buildTransferBatch(aliceDb, ALICE_UID, BOB_UID, "tr_high", 250, 12, 238).commit());
+  // Tampered fee (should be floor(100*5/100)=5, not 0) denied
+  await assertFails(buildTransferBatch(aliceDb, ALICE_UID, BOB_UID, "tr_badfee", 100, 0, 100).commit());
+  // Missing TRANSFER_IN ledger entry denied
+  await assertFails(buildTransferBatch(aliceDb, ALICE_UID, BOB_UID, "tr_noin", 100, 5, 95, false).commit());
+  // Account too young (Bob is 1h old < 24h) denied
+  await assertFails(buildTransferBatch(bobDb, BOB_UID, ALICE_UID, "tr_young", 10, 0, 10).commit());
+  // Direct cross-user profile write without transfer batch denied
+  await assertFails(aliceDb.collection("users").doc(BOB_UID).update({ deerCoins: 999, updatedAt: FieldValue.serverTimestamp() }));
+
+  // Valid 5% fee transfer succeeds (Alice -100 -> 200, Bob +95 -> 115)
+  await assertSucceeds(buildTransferBatch(aliceDb, ALICE_UID, BOB_UID, "tr_fee_ok", 100, 5, 95).commit());
+
+  // Immutable ledger: user cannot edit or delete transfer ledger entries
+  await assertFails(
+    aliceDb.collection("users").doc(ALICE_UID).collection("coinTransactions").doc("transfer_out_tr_fee_ok").update({ amount: 0 })
+  );
+  await assertFails(
+    aliceDb.collection("users").doc(ALICE_UID).collection("coinTransactions").doc("transfer_out_tr_fee_ok").delete()
+  );
+
+  // Global kill switch stops transfers immediately
+  await assertSucceeds(
+    adminDb.collection("appSettings").doc("admob_global").update({
+      coinTransfersEnabled: false,
+      updatedAt: FieldValue.serverTimestamp(),
+    })
+  );
+  await assertFails(buildTransferBatch(aliceDb, ALICE_UID, BOB_UID, "tr_killed", 20, 1, 19).commit());
+});
+
+test("Deer Coin Wallet: manual EasyPaisa purchase approval, DAILY_STREAK, and two-sided referralBonuses", async () => {
+  const now = new Date(Date.now() - 5000);
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID, { email: "alice@example.com", email_verified: true }).firestore();
+  const bobDb = testEnv.authenticatedContext(BOB_UID, { email: "bob@example.com", email_verified: true }).firestore();
+  const adminDb = adminContext().firestore();
+
+  await setupAndUnlockOwnerSession(adminDb, FieldValue);
+  await assertSucceeds(
+    adminDb.collection("appSettings").doc("admob_global").set({
+      bannerEnabled: true,
+      interstitialEnabled: true,
+      rewardedEnabled: true,
+      interstitialFrequency: 3,
+      dailyCoinCap: 500,
+      giftCoinThreshold: 5000,
+      coinEarningEnabled: true,
+      coinBuyingEnabled: true,
+      coinTransfersEnabled: true,
+      allowRewardCoinTransfers: true,
+      allowPurchasedCoinTransfers: true,
+      coinRedemptionEnabled: true,
+      cashWithdrawalEnabled: false,
+      manualPaymentsEnabled: true,
+      dailyStreakBonusCoins: 7,
+      referralGamesRequired: 3,
+      referralRewardCoins: 30,
+      updatedAt: FieldValue.serverTimestamp(),
+    })
+  );
+
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    const db = ctx.firestore();
+    await db.collection("users").doc(ALICE_UID).set({
+      ...validZeroUser(ALICE_UID, "Alice Referrer", now),
+      deerCoins: 10,
+      rewardCoins: 10,
+      totalCoinsEarned: 10,
+    });
+    await db.collection("users").doc(BOB_UID).set({
+      ...validZeroUser(BOB_UID, "Bob Referee", now),
+      referredByUid: ALICE_UID,
+      gamesPlayed: 2,
+    });
+  });
+
+  // Manual purchase request with screenshotDataUrl succeeds as pending_manual_approval
+  await assertSucceeds(
+    aliceDb.collection("coinPurchaseRequests").doc("buy_manual_1").set({
+      userId: ALICE_UID,
+      userName: "Alice Referrer",
+      packageId: "pack_1000",
+      packageTitle: "Royal 1,000 Pack",
+      provider: "EASYPAISA",
+      amountPkr: 900,
+      coinsRequested: 1100,
+      senderPhone: "03001234567",
+      providerReference: "EP-987654321",
+      paymentNote: "Paid from personal wallet",
+      screenshotDataUrl: "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQABAAD/",
+      idempotencyKey: "buy_manual_1",
+      status: "pending_manual_approval",
+      createdAt: FieldValue.serverTimestamp(),
+      updatedAt: FieldValue.serverTimestamp(),
+    })
+  );
+  // User cannot self-approve
+  await assertFails(
+    aliceDb.collection("coinPurchaseRequests").doc("buy_manual_1").update({
+      status: "verified_credited",
+      updatedAt: FieldValue.serverTimestamp(),
+    })
+  );
+  // Admin can approve pending_manual_approval
+  await assertSucceeds(
+    adminDb.collection("coinPurchaseRequests").doc("buy_manual_1").update({
+      status: "verified_credited",
+      verifiedBy: ADMIN_UID,
+      updatedAt: FieldValue.serverTimestamp(),
+    })
+  );
+
+  // DAILY_STREAK: exact bonus (7) succeeds, tampered (50) fails
+  const badStreak = aliceDb.batch();
+  const aliceRef = aliceDb.collection("users").doc(ALICE_UID);
+  badStreak.set(aliceRef.collection("rewardClaims").doc("daily_streak_2026-12-19"), {
+    claimType: "DAILY_STREAK",
+    coinsAwarded: 50,
+    claimedAt: FieldValue.serverTimestamp(),
+  });
+  badStreak.set(aliceRef.collection("coinTransactions").doc("reward_daily_streak_2026-12-19"), {
+    title: "Daily Streak",
+    amount: 50,
+    txType: "EARN",
+    coinType: "REWARD",
+    source: "daily_streak",
+    referenceId: "daily_streak_2026-12-19",
+    createdAt: FieldValue.serverTimestamp(),
+  });
+  badStreak.update(aliceRef, {
+    deerCoins: 60,
+    rewardCoins: 60,
+    totalCoinsEarned: 60,
+    lastClaimedRewardKey: "daily_streak_2026-12-19",
+    updatedAt: FieldValue.serverTimestamp(),
+  });
+  await assertFails(badStreak.commit());
+
+  const okStreak = aliceDb.batch();
+  okStreak.set(aliceRef.collection("rewardClaims").doc("daily_streak_2026-12-19"), {
+    claimType: "DAILY_STREAK",
+    coinsAwarded: 7,
+    claimedAt: FieldValue.serverTimestamp(),
+  });
+  okStreak.set(aliceRef.collection("coinTransactions").doc("reward_daily_streak_2026-12-19"), {
+    title: "Daily Streak Bonus",
+    amount: 7,
+    txType: "EARN",
+    coinType: "REWARD",
+    source: "daily_streak",
+    referenceId: "daily_streak_2026-12-19",
+    createdAt: FieldValue.serverTimestamp(),
+  });
+  okStreak.update(aliceRef, {
+    deerCoins: 17,
+    rewardCoins: 17,
+    totalCoinsEarned: 17,
+    lastClaimedRewardKey: "daily_streak_2026-12-19",
+    updatedAt: FieldValue.serverTimestamp(),
+  });
+  await assertSucceeds(okStreak.commit());
+
+  // Referral bonus denied when Bob only played 2 games (< 3)
+  function buildReferralBatch() {
+    const rb = bobDb.batch();
+    const bobRef = bobDb.collection("users").doc(BOB_UID);
+    const refBonusDoc = bobDb.collection("referralBonuses").doc(BOB_UID);
+    rb.set(refBonusDoc, {
+      refereeUid: BOB_UID,
+      referrerUid: ALICE_UID,
+      coinsAwarded: 30,
+      createdAt: FieldValue.serverTimestamp(),
+    });
+    rb.update(bobDb.collection("users").doc(ALICE_UID), {
+      deerCoins: FieldValue.increment(30),
+      rewardCoins: FieldValue.increment(30),
+      totalCoinsEarned: FieldValue.increment(30),
+      updatedAt: FieldValue.serverTimestamp(),
+    });
+    rb.set(bobDb.collection("users").doc(ALICE_UID).collection("coinTransactions").doc(`ref_bonus_${BOB_UID}`), {
+      title: "Referral Bonus",
+      amount: 30,
+      txType: "EARN",
+      coinType: "REWARD",
+      source: "referral_bonus",
+      referenceId: BOB_UID,
+      createdAt: FieldValue.serverTimestamp(),
+    });
+    rb.set(bobRef.collection("rewardClaims").doc(`ref_self_${BOB_UID}`), {
+      claimType: "REFERRAL",
+      coinsAwarded: 30,
+      claimedAt: FieldValue.serverTimestamp(),
+    });
+    rb.set(bobRef.collection("coinTransactions").doc(`reward_ref_self_${BOB_UID}`), {
+      title: "Referral Welcome Bonus",
+      amount: 30,
+      txType: "EARN",
+      coinType: "REWARD",
+      source: "referral_bonus",
+      referenceId: `ref_self_${BOB_UID}`,
+      createdAt: FieldValue.serverTimestamp(),
+    });
+    rb.update(bobRef, {
+      deerCoins: FieldValue.increment(30),
+      rewardCoins: FieldValue.increment(30),
+      totalCoinsEarned: FieldValue.increment(30),
+      lastClaimedRewardKey: `ref_self_${BOB_UID}`,
+      referralRewardPaidToReferrer: true,
+      updatedAt: FieldValue.serverTimestamp(),
+    });
+    return rb;
+  }
+
+  await assertFails(buildReferralBatch().commit());
+
+  // Once Bob reaches 3 games, two-sided referral payout succeeds atomically
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    await ctx.firestore().collection("users").doc(BOB_UID).update({ gamesPlayed: 3 });
+  });
+  await assertSucceeds(buildReferralBatch().commit());
+
+  // Duplicate referral payout fails
+  await assertFails(buildReferralBatch().commit());
+});
+
 

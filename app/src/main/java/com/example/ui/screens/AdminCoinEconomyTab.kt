@@ -1,6 +1,9 @@
 package com.example.ui.screens
 
+import android.graphics.BitmapFactory
+import android.util.Base64
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -17,6 +20,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -83,15 +88,24 @@ fun AdminCoinEconomyTab(
     var serverVerifierReady by remember(appSettings.serverPaymentVerifierConfigured) { mutableStateOf(appSettings.serverPaymentVerifierConfigured) }
 
     var dailyLoginText by remember(appSettings.dailyLoginRewardCoins) { mutableStateOf(appSettings.dailyLoginRewardCoins.toString()) }
+    var dailyStreakText by remember(appSettings.dailyStreakBonusCoins) { mutableStateOf(appSettings.dailyStreakBonusCoins.toString()) }
     var challengeText by remember(appSettings.challengeWinRewardCoins) { mutableStateOf(appSettings.challengeWinRewardCoins.toString()) }
     var weeklyText by remember(appSettings.weeklyCompetitionRewardCoins) { mutableStateOf(appSettings.weeklyCompetitionRewardCoins.toString()) }
     var purchaseBonusText by remember(appSettings.perfumePurchaseRewardCoins) { mutableStateOf(appSettings.perfumePurchaseRewardCoins.toString()) }
     var referralText by remember(appSettings.referralRewardCoins) { mutableStateOf(appSettings.referralRewardCoins.toString()) }
+    var referralGamesText by remember(appSettings.referralGamesRequired) { mutableStateOf(appSettings.referralGamesRequired.toString()) }
     var dailyCapText by remember(appSettings.dailyCoinCap) { mutableStateOf(appSettings.dailyCoinCap.toString()) }
     var coinValueText by remember(appSettings.coinValuePkr) { mutableStateOf(appSettings.coinValuePkr.toString()) }
+    var multiplierText by remember(appSettings.coinEarnMultiplier) { mutableStateOf(appSettings.coinEarnMultiplier.toString()) }
+    var weeklyDoubleOn by remember(appSettings.weeklyDoubleCoinsActive) { mutableStateOf(appSettings.weeklyDoubleCoinsActive) }
     var specialTitle by remember(appSettings.specialEventTitle) { mutableStateOf(appSettings.specialEventTitle) }
     var specialCoinsText by remember(appSettings.specialEventRewardCoins) { mutableStateOf(appSettings.specialEventRewardCoins.toString()) }
     var specialActive by remember(appSettings.specialEventActive) { mutableStateOf(appSettings.specialEventActive) }
+
+    var manualPaymentsOn by remember(appSettings.manualPaymentsEnabled) { mutableStateOf(appSettings.manualPaymentsEnabled) }
+    var easypaisaNum by remember(appSettings.easypaisaNumber) { mutableStateOf(appSettings.easypaisaNumber) }
+    var jazzCashNum by remember(appSettings.jazzCashNumber) { mutableStateOf(appSettings.jazzCashNumber) }
+    var paymentName by remember(appSettings.paymentAccountName) { mutableStateOf(appSettings.paymentAccountName) }
 
     var selectedUid by remember { mutableStateOf(users.firstOrNull()?.userId) }
     val activeUser = users.firstOrNull { it.userId == selectedUid } ?: users.firstOrNull()
@@ -138,9 +152,13 @@ fun AdminCoinEconomyTab(
                         }
                         Switch(checked = false, onCheckedChange = {}, enabled = false, modifier = Modifier.testTag("admin_cash_withdrawal_switch"))
                     }
+                    SwitchRow("Manual EasyPaisa / JazzCash Payments", manualPaymentsOn) { manualPaymentsOn = it }
                     SwitchRow("JazzCash Merchant Approved", jazzCashApproved) { jazzCashApproved = it }
                     SwitchRow("Easypaisa Merchant Approved", easypaisaApproved) { easypaisaApproved = it }
                     SwitchRow("Trusted Server Payment Verifier Active", serverVerifierReady) { serverVerifierReady = it }
+                    OutlinedTextField(value = easypaisaNum, onValueChange = { easypaisaNum = it }, label = { Text("EasyPaisa Number") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(value = jazzCashNum, onValueChange = { jazzCashNum = it }, label = { Text("JazzCash Number") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(value = paymentName, onValueChange = { paymentName = it }, label = { Text("Payment Account Name") }, singleLine = true, modifier = Modifier.fillMaxWidth())
 
                     Button(
                         onClick = {
@@ -153,6 +171,10 @@ fun AdminCoinEconomyTab(
                                     allowRewardCoinTransfers = rewardTransferOn,
                                     coinRedemptionEnabled = redemptionOn,
                                     cashWithdrawalEnabled = false,
+                                    manualPaymentsEnabled = manualPaymentsOn,
+                                    easypaisaNumber = easypaisaNum.trim(),
+                                    jazzCashNumber = jazzCashNum.trim(),
+                                    paymentAccountName = paymentName.trim().ifBlank { "DEER SCENTS" },
                                     jazzCashMerchantApproved = jazzCashApproved,
                                     easypaisaMerchantApproved = easypaisaApproved,
                                     serverPaymentVerifierConfigured = serverVerifierReady
@@ -173,33 +195,43 @@ fun AdminCoinEconomyTab(
                     Text("Reward Rates & Daily Limits", style = MaterialTheme.typography.titleMedium.copy(color = RoyalBlue, fontWeight = FontWeight.Bold))
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         NumField(dailyLoginText, { dailyLoginText = it }, "Daily Login", Modifier.weight(1f))
+                        NumField(dailyStreakText, { dailyStreakText = it }, "Streak Bonus", Modifier.weight(1f))
                         NumField(challengeText, { challengeText = it }, "Challenge Win", Modifier.weight(1f))
-                        NumField(weeklyText, { weeklyText = it }, "Weekly Comp", Modifier.weight(1f))
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        NumField(weeklyText, { weeklyText = it }, "Weekly Comp", Modifier.weight(1f))
                         NumField(purchaseBonusText, { purchaseBonusText = it }, "Perfume Order", Modifier.weight(1f))
-                        NumField(referralText, { referralText = it }, "Referral", Modifier.weight(1f))
                         NumField(dailyCapText, { dailyCapText = it }, "Daily Game Cap", Modifier.weight(1f))
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        NumField(referralText, { referralText = it }, "Referral Coins", Modifier.weight(1f))
+                        NumField(referralGamesText, { referralGamesText = it }, "Ref Games Req", Modifier.weight(1f))
                         NumField(coinValueText, { coinValueText = it }, "1 Coin = PKR", Modifier.weight(1f))
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedTextField(value = multiplierText, onValueChange = { multiplierText = it }, label = { Text("Earn Multiplier") }, singleLine = true, modifier = Modifier.weight(1f))
                         NumField(specialCoinsText, { specialCoinsText = it }, "Event Coins", Modifier.weight(1f))
                     }
                     OutlinedTextField(value = specialTitle, onValueChange = { specialTitle = it }, label = { Text("Special Event Title") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                    SwitchRow("Weekly Double-Coin Event Active", weeklyDoubleOn) { weeklyDoubleOn = it }
                     SwitchRow("Special Event Active", specialActive) { specialActive = it }
                     Button(
                         onClick = {
                             onSaveAppSettings(
                                 appSettings.copy(
                                     dailyLoginRewardCoins = (dailyLoginText.toLongOrNull() ?: 5L).coerceIn(0L, 500L),
+                                    dailyStreakBonusCoins = (dailyStreakText.toLongOrNull() ?: 5L).coerceIn(0L, 500L),
                                     challengeWinRewardCoins = (challengeText.toLongOrNull() ?: 10L).coerceIn(0L, 500L),
-                                    weeklyCompetitionRewardCoins = (weeklyText.toLongOrNull() ?: 50L).coerceIn(0L, 500L),
-                                    perfumePurchaseRewardCoins = (purchaseBonusText.toLongOrNull() ?: 25L).coerceIn(0L, 500L),
+                                    weeklyCompetitionRewardCoins = (weeklyText.toLongOrNull() ?: 50L).coerceIn(0L, 1000L),
+                                    perfumePurchaseRewardCoins = (purchaseBonusText.toLongOrNull() ?: 25L).coerceIn(0L, 1000L),
                                     referralRewardCoins = (referralText.toLongOrNull() ?: 30L).coerceIn(0L, 500L),
-                                    dailyCoinCap = (dailyCapText.toLongOrNull() ?: 250L).coerceIn(10L, 10000L),
+                                    referralGamesRequired = (referralGamesText.toLongOrNull() ?: 3L).coerceIn(1L, 50L),
+                                    dailyCoinCap = (dailyCapText.toLongOrNull() ?: 250L).coerceIn(10L, 5000L),
                                     coinValuePkr = (coinValueText.toLongOrNull() ?: 1L).coerceIn(1L, 100L),
+                                    coinEarnMultiplier = (multiplierText.toDoubleOrNull() ?: 1.0).coerceIn(1.0, 5.0),
+                                    weeklyDoubleCoinsActive = weeklyDoubleOn,
                                     specialEventTitle = specialTitle.trim(),
-                                    specialEventRewardCoins = (specialCoinsText.toLongOrNull() ?: 20L).coerceIn(0L, 500L),
+                                    specialEventRewardCoins = (specialCoinsText.toLongOrNull() ?: 20L).coerceIn(0L, 1000L),
                                     specialEventActive = specialActive
                                 )
                             )
@@ -322,9 +354,12 @@ fun AdminCoinEconomyTab(
                         Text(req.status.uppercase(), style = MaterialTheme.typography.labelSmall.copy(color = RoyalBlue))
                     }
                     Text("${req.packageTitle}: ${formatPkr(req.amountPkr)} -> ${formatNumber(req.coinsRequested)} Coins", style = MaterialTheme.typography.bodySmall)
-                    if (req.status == "pending_server_verification") {
+                    if (req.senderPhone.isNotBlank()) {
+                        Text("Sender: ${req.senderPhone} • Ref: ${req.providerReference ?: "Screenshot"}", style = MaterialTheme.typography.labelSmall.copy(color = InkSecondary))
+                    }
+                    if (req.status == "pending_manual_approval" || req.status == "pending_server_verification") {
                         Button(onClick = { verifyTarget = req }, colors = ButtonDefaults.buttonColors(containerColor = RoyalBlue)) {
-                            Text("Verify Provider Ref / Reject")
+                            Text("Review Payment / Approve")
                         }
                     }
                 }
@@ -375,28 +410,47 @@ fun AdminCoinEconomyTab(
     }
 
     verifyTarget?.let { req ->
-        var providerRef by remember { mutableStateOf("") }
-        var note by remember { mutableStateOf("") }
+        var providerRef by remember(req.id) { mutableStateOf(req.providerReference.orEmpty()) }
+        var note by remember(req.id) { mutableStateOf("") }
+        val proofBitmap = remember(req.screenshotDataUrl) {
+            req.screenshotDataUrl?.substringAfter("base64,", "")?.takeIf { it.isNotEmpty() }?.let { b64 ->
+                runCatching {
+                    val bytes = Base64.decode(b64, Base64.DEFAULT)
+                    BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.asImageBitmap()
+                }.getOrNull()
+            }
+        }
         AlertDialog(
             onDismissRequest = { verifyTarget = null },
-            title = { Text("Verify ${req.provider} Server Reference") },
+            title = { Text("Review ${req.provider} Payment") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text("${req.userName} • ${formatPkr(req.amountPkr)} -> ${req.coinsRequested} Purchased Coins", style = MaterialTheme.typography.bodySmall)
-                    OutlinedTextField(value = providerRef, onValueChange = { providerRef = it }, label = { Text("Gateway Transaction Ref ID*") }, singleLine = true)
-                    OutlinedTextField(value = note, onValueChange = { note = it }, label = { Text("Verification Note") }, singleLine = true)
+                    if (req.senderPhone.isNotBlank()) Text("Sender Phone: ${req.senderPhone}", style = MaterialTheme.typography.labelSmall)
+                    proofBitmap?.let { bmp ->
+                        Image(
+                            bitmap = bmp,
+                            contentDescription = "Customer payment screenshot",
+                            contentScale = ContentScale.Fit,
+                            modifier = Modifier.fillMaxWidth().height(150.dp)
+                        )
+                    }
+                    OutlinedTextField(value = providerRef, onValueChange = { providerRef = it }, label = { Text("Transaction Ref ID (optional if screenshot verified)") }, singleLine = true)
+                    OutlinedTextField(value = note, onValueChange = { note = it }, label = { Text("Admin Verification Note") }, singleLine = true)
                 }
             },
             confirmButton = {
                 Button(
-                    onClick = { onProcessPurchaseRequest(req.id, true, providerRef, note); verifyTarget = null },
-                    enabled = providerRef.trim().length >= 4,
+                    onClick = {
+                        onProcessPurchaseRequest(req.id, true, providerRef.ifBlank { "MANUAL_APPROVED" }, note)
+                        verifyTarget = null
+                    },
                     colors = ButtonDefaults.buttonColors(containerColor = EmeraldSuccess)
                 ) { Text("Approve & Credit") }
             },
             dismissButton = {
                 Row {
-                    TextButton(onClick = { onProcessPurchaseRequest(req.id, false, providerRef, note.ifBlank { "Rejected by Super Admin" }); verifyTarget = null }) {
+                    TextButton(onClick = { onProcessPurchaseRequest(req.id, false, providerRef, note.ifBlank { "Rejected by Admin" }); verifyTarget = null }) {
                         Text("Reject", color = CrimsonError)
                     }
                     TextButton(onClick = { verifyTarget = null }) { Text("Cancel") }

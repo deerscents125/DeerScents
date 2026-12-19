@@ -34,6 +34,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -59,7 +60,6 @@ import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import com.example.data.model.AppSettings
 import com.example.data.model.ArcadeGameId
-import com.example.data.model.BootstrapStatus
 import com.example.data.model.UiState
 import com.example.data.remote.AdminSecurityRepository
 import com.example.data.remote.DeerCoinAdminRepository
@@ -215,8 +215,8 @@ private fun AuthenticatedDeerScentsApp(user: FirebaseUser) {
     val selectedCustomerTxState by viewModel.selectedCustomerTxState.collectAsStateWithLifecycle()
     val adminAuditLogsState by viewModel.adminAuditLogsState.collectAsStateWithLifecycle()
     val isAdmin by viewModel.isAdmin.collectAsStateWithLifecycle()
+    val isAdminCheckComplete by viewModel.isAdminCheckComplete.collectAsStateWithLifecycle()
     val isAdminSessionUnlocked by viewModel.isAdminSessionUnlocked.collectAsStateWithLifecycle()
-    val bootstrapStatusState by viewModel.bootstrapStatusState.collectAsStateWithLifecycle()
     val coinPackagesState by viewModel.coinPackagesState.collectAsStateWithLifecycle()
     val rewardCatalogState by viewModel.rewardCatalogState.collectAsStateWithLifecycle()
     val discountCouponsState by viewModel.discountCouponsState.collectAsStateWithLifecycle()
@@ -261,8 +261,6 @@ private fun AuthenticatedDeerScentsApp(user: FirebaseUser) {
     val adminUsersAccess = (adminUsersAccessState as? UiState.Success)?.data ?: emptyList()
     val selectedCustomerTxs = (selectedCustomerTxState as? UiState.Success)?.data ?: emptyList()
     val adminAuditLogs = (adminAuditLogsState as? UiState.Success)?.data ?: emptyList()
-    val bootstrapStatus = (bootstrapStatusState as? UiState.Success)?.data
-    val canClaimInitialSuperAdmin = !isAdmin && user.isEmailVerified && bootstrapStatus?.claimed == false
     val coinPackages = (coinPackagesState as? UiState.Success)?.data ?: emptyList()
     val rewardCatalog = (rewardCatalogState as? UiState.Success)?.data ?: emptyList()
     val discountCoupons = (discountCouponsState as? UiState.Success)?.data ?: emptyList()
@@ -277,6 +275,15 @@ private fun AuthenticatedDeerScentsApp(user: FirebaseUser) {
     val adminDisputes = (adminDisputesState as? UiState.Success)?.data ?: emptyList()
     val adminSuspiciousActivities = (adminSuspiciousActivitiesState as? UiState.Success)?.data ?: emptyList()
 
+    var celebrationTrigger by remember { mutableIntStateOf(0) }
+    var celebrationLabel by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(viewModel) {
+        viewModel.walletCelebrationEvents.collect { label ->
+            celebrationLabel = label
+            celebrationTrigger += 1
+        }
+    }
+
     LaunchedEffect(appSettings) {
         AdMobManager.applySettings(context, appSettings)
     }
@@ -284,6 +291,16 @@ private fun AuthenticatedDeerScentsApp(user: FirebaseUser) {
     val navController = rememberNavController()
     val backStackEntry by navController.currentBackStackEntryAsState()
     val currentRoute = backStackEntry?.destination?.route ?: ROUTE_HOME
+
+    var autoPromptedAdminPin by remember(user.uid) { mutableStateOf(false) }
+    LaunchedEffect(isAdminCheckComplete, isAdmin, isAdminSessionUnlocked) {
+        if (isAdminCheckComplete && isAdmin && !isAdminSessionUnlocked && !autoPromptedAdminPin) {
+            autoPromptedAdminPin = true
+            navController.navigate(ROUTE_ADMIN_PIN) {
+                launchSingleTop = true
+            }
+        }
+    }
 
     val isGameArena = currentRoute.startsWith("game_arena/")
     LaunchedEffect(currentRoute, appSettings) {
@@ -511,7 +528,22 @@ private fun AuthenticatedDeerScentsApp(user: FirebaseUser) {
                                 onSubmitDispute = { tr, reason, done ->
                                     viewModel.submitTransferDispute(tr, reason, done)
                                 },
-                                onNotify = { msg -> viewModel.showToast(msg) }
+                                onNotify = { msg -> viewModel.showToast(msg) },
+                                leaderboard = leaderboard,
+                                onEnsureWalletSynced = { p -> viewModel.ensureWalletDirectorySynced(p) },
+                                onVerifyPin = { pin -> profile?.let { viewModel.verifyWalletPin(pin, it) } == true },
+                                onCreatePin = { pin, done -> viewModel.setWalletPin(pin, done) },
+                                onSendTransferReceipt = { rec, ct, amt, note, done ->
+                                    viewModel.sendCoinsTransferReceipt(rec, ct, amt, note, done)
+                                },
+                                onSubmitManualPurchase = { pkg, provider, phone, ref, note, screenshot, done ->
+                                    viewModel.submitManualCoinPurchase(pkg, provider, phone, ref, note, screenshot, done)
+                                },
+                                onClaimTwoSidedReferral = { done ->
+                                    viewModel.claimTwoSidedReferralPayout(done)
+                                },
+                                celebrationTrigger = celebrationTrigger,
+                                celebrationLabel = celebrationLabel
                             )
                         }
 
@@ -521,7 +553,6 @@ private fun AuthenticatedDeerScentsApp(user: FirebaseUser) {
                                 products = products,
                                 orders = userOrders,
                                 isAdmin = isAdmin,
-                                canClaimInitialSuperAdmin = canClaimInitialSuperAdmin,
                                 onSaveProfile = { n, ph, addr -> viewModel.updateShippingProfile(n, ph, addr) },
                                 onOpenProduct = { pid -> navController.navigate("product_detail/$pid") },
                                 onCancelOrder = { oid -> viewModel.cancelOrder(oid) },
@@ -532,8 +563,6 @@ private fun AuthenticatedDeerScentsApp(user: FirebaseUser) {
                                         } else {
                                             navController.navigate(ROUTE_ADMIN_PIN)
                                         }
-                                    } else if (canClaimInitialSuperAdmin) {
-                                        navController.navigate(ROUTE_ADMIN_PIN)
                                     }
                                 },
                                 onSignOut = { signOut(credentialManager, scope) }
@@ -626,21 +655,28 @@ private fun AuthenticatedDeerScentsApp(user: FirebaseUser) {
                                 onExit = {
                                     viewModel.selectActiveLudoRoom(null)
                                     navController.popBackStack()
+                                },
+                                availableCoins = deerCoins,
+                                onSpendHintCoins = { amount, reason, done ->
+                                    viewModel.spendGameHintCoins(amount, reason, done)
                                 }
                             )
                         }
 
                         composable(ROUTE_ADMIN_PIN) {
+                            LaunchedEffect(Unit) {
+                                if (!isAdmin) {
+                                    viewModel.refreshAdminAccess()
+                                }
+                            }
                             AdminPinAuthScreen(
                                 isAuthorizedAdmin = isAdmin,
                                 isEmailVerified = user.isEmailVerified,
-                                bootstrapStatus = bootstrapStatus,
                                 ownerEmail = user.email,
                                 ownerPinMeta = ownerPinMeta,
                                 isLoadingMeta = ownerPinMetaState is UiState.Loading,
-                                onClaimInitialSuperAdmin = { pin, onDone ->
-                                    viewModel.claimInitialSuperAdmin(pin, onDone)
-                                },
+                                isCheckingAdmin = !isAdminCheckComplete,
+                                onRefreshAdminAccess = { viewModel.refreshAdminAccess() },
                                 onSetupPin = { pin, onDone -> viewModel.setupOwnerPin(pin, onDone) },
                                 onVerifyPin = { pin, onOutcome -> viewModel.verifyOwnerPin(pin, onOutcome) },
                                 onUnlockedSuccess = {
@@ -777,6 +813,9 @@ private fun AuthenticatedDeerScentsApp(user: FirebaseUser) {
                                 },
                                 onUpdateRewardRedemptionStatus = { id, st ->
                                     viewModel.updateRewardRedemptionStatusAdmin(id, st)
+                                },
+                                fraudAnomalies = remember(adminUsers, adminTransfers) {
+                                    viewModel.detectFraudAnomalies(adminUsers, adminTransfers)
                                 }
                             )
                         }

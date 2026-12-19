@@ -84,7 +84,6 @@ fun ProfileScreen(
     products: List<Product>,
     orders: List<Order>,
     isAdmin: Boolean,
-    canClaimInitialSuperAdmin: Boolean = false,
     onSaveProfile: (name: String, phone: String, address: String) -> Unit,
     onOpenProduct: (String) -> Unit,
     onCancelOrder: (String) -> Unit,
@@ -139,7 +138,7 @@ fun ProfileScreen(
                                 logoTapTimestamps.add(now)
                                 if (logoTapTimestamps.size >= 5) {
                                     logoTapTimestamps.clear()
-                                    if (isAdmin || canClaimInitialSuperAdmin) {
+                                    if (isAdmin) {
                                         onOpenHiddenAdminPinGate()
                                     }
                                 }

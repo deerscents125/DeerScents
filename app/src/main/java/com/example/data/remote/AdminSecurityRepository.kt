@@ -1,7 +1,6 @@
 package com.example.data.remote
 
 import com.example.data.model.AdminSessionState
-import com.example.data.model.BootstrapStatus
 import com.example.data.model.OwnerPinMeta
 import com.google.firebase.Firebase
 import com.google.firebase.Timestamp
@@ -38,129 +37,17 @@ class AdminSecurityRepository(
 ) {
     private val metaRef get() = db.collection("adminSecurity").document("owner_meta")
     private val secretRef get() = db.collection("adminSecurity").document("owner_secret")
-    private val bootstrapRef get() = db.collection("adminSecurity").document("bootstrap_status")
-    private val superAdminRef get() = db.collection("adminSecurity").document("super_admin")
 
     private fun requireUserId(): String =
         auth.currentUser?.uid ?: throw IllegalStateException("Owner Google Sign-In required.")
 
-    fun observeBootstrapStatus(): Flow<BootstrapStatus> = flow {
-        val uid = requireUserId()
-        emitAll(
-            bootstrapRef.snapshots()
-                .map { snap ->
-                    if (snap.exists()) {
-                        snap.toObject(BootstrapStatus::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
-                            ?: BootstrapStatus(id = snap.id, claimed = snap.getBoolean("claimed") ?: false)
-                    } else {
-                        BootstrapStatus(id = "bootstrap_status", claimed = false)
-                    }
-                }
-                .catch { error ->
-                    if (error is CancellationException) throw error
-                    val fs = generateSequence(error) { it.cause }.filterIsInstance<FirebaseFirestoreException>().firstOrNull()
-                    if (fs != null && auth.currentUser?.uid == uid) {
-                        handleFirestoreError(fs, OperationType.GET, "adminSecurity/bootstrap_status")
-                    }
-                    emit(BootstrapStatus(id = "bootstrap_status", claimed = true))
-                }
-        )
-    }
-
-    suspend fun claimInitialSuperAdmin(pin: CharArray): Result<Unit> {
-        return try {
-            val user = auth.currentUser ?: throw IllegalStateException("Sign in first.")
-            require(user.isEmailVerified) { "Verified email required to claim Super Admin ownership." }
-            require(pin.size in 4..8 && pin.all { it.isDigit() }) { "Master PIN must be 4 to 8 digits." }
-
-            val bootstrapSnap = bootstrapRef.get().await()
-            val superSnap = superAdminRef.get().await()
-            val metaSnap = metaRef.get().await()
-            if (bootstrapSnap.exists() || superSnap.exists() || metaSnap.exists()) {
-                return Result.failure(IllegalStateException("Super Admin has already been initialized for this app."))
-            }
-
-            val saltHex = generateSaltHex16Bytes()
-            val derivedProof = derivePbkdf2Hex(pin, saltHex)
-            val serverHash = sha256Hex(derivedProof)
-            val safeEmail = (user.email ?: "").trim().ifBlank { "${user.uid}@verified.user" }.take(160)
-
-            val batch = db.batch()
-            batch.set(
-                superAdminRef,
-                mapOf(
-                    "superAdminUid" to user.uid,
-                    "email" to safeEmail,
-                    "roleLabel" to "Super Admin",
-                    "createdAt" to FieldValue.serverTimestamp()
-                )
-            )
-            batch.set(
-                bootstrapRef,
-                mapOf(
-                    "claimed" to true,
-                    "updatedAt" to FieldValue.serverTimestamp()
-                )
-            )
-            batch.set(
-                db.collection("admins").document(user.uid),
-                mapOf(
-                    "userId" to user.uid,
-                    "email" to safeEmail,
-                    "roleLabel" to "Super Admin",
-                    "permissions" to listOf(
-                        "all", "master_control", "coin_economy",
-                        "transfers", "rewards", "catalog", "orders", "users"
-                    ),
-                    "createdAt" to FieldValue.serverTimestamp()
-                )
-            )
-            batch.set(
-                metaRef,
-                mapOf(
-                    "initialized" to true,
-                    "kdfSalt" to saltHex,
-                    "attemptCount" to 0L,
-                    "failedAttempts" to 0L,
-                    "updatedAt" to FieldValue.serverTimestamp()
-                )
-            )
-            batch.set(
-                secretRef,
-                mapOf(
-                    "ownerUid" to user.uid,
-                    "pinServerHash" to serverHash,
-                    "updatedAt" to FieldValue.serverTimestamp()
-                )
-            )
-            batch.commit().await()
-
-            val unlockOutcome = verifyAndUnlockPinInternal(derivedProof, saltHex)
-            if (unlockOutcome is PinVerifyOutcome.Unlocked) {
-                runCatching {
-                    db.collection("adminAuditLogs").document().set(
-                        mapOf(
-                            "adminUid" to user.uid,
-                            "adminEmail" to safeEmail,
-                            "action" to "CLAIM_INITIAL_SUPER_ADMIN",
-                            "targetPath" to "adminSecurity/super_admin",
-                            "details" to "Initial verified owner claimed Super Admin & configured 2FA Master PIN",
-                            "createdAt" to FieldValue.serverTimestamp()
-                        )
-                    ).await()
-                }
-                Result.success(Unit)
-            } else {
-                Result.failure(IllegalStateException("Super Admin claimed; please verify your Master PIN."))
-            }
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            handleFirestoreError(e, OperationType.CREATE, "adminSecurity/super_admin")
-            Result.failure(e)
-        } finally {
-            pin.fill('\u0000')
-        }
+    private fun formatPathError(path: String, opType: OperationType, error: Throwable): String {
+        val fs = generateSequence(error) { it.cause }
+            .filterIsInstance<FirebaseFirestoreException>()
+            .firstOrNull()
+        val codePrefix = if (fs != null) "${fs.code.name} " else ""
+        val detail = fs?.message ?: error.message ?: error.toString()
+        return if (detail.contains(path)) detail else "${codePrefix}at $path (${opType.value}): $detail"
     }
 
     fun observeOwnerPinMeta(): Flow<OwnerPinMeta?> = flow {
@@ -207,18 +94,27 @@ class AdminSecurityRepository(
 
     suspend fun setupOwnerPin(pin: CharArray): Result<Unit> {
         return try {
-            val uid = requireUserId()
+            val user = auth.currentUser ?: throw IllegalStateException("Owner Google Sign-In required.")
+            val uid = user.uid
             require(pin.size in 4..8 && pin.all { it.isDigit() }) { "PIN must be 4 to 8 digits." }
+            runCatching { user.getIdToken(true).await() }
+
             val existingMeta = metaRef.get().await()
             if (existingMeta.exists()) {
-                return Result.failure(IllegalStateException("Owner PIN is already configured. Please enter your PIN."))
+                return Result.failure(
+                    IllegalStateException(
+                        "An owner_meta document already exists. Enter your existing PIN, or delete adminSecurity/owner_meta and adminSecurity/owner_secret in the Firebase Console to create a new PIN."
+                    )
+                )
             }
 
             val saltHex = generateSaltHex16Bytes()
             val derivedProof = derivePbkdf2Hex(pin, saltHex)
             val serverHash = sha256Hex(derivedProof)
 
-            metaRef.set(
+            val batch = db.batch()
+            batch.set(
+                metaRef,
                 mapOf(
                     "initialized" to true,
                     "kdfSalt" to saltHex,
@@ -226,22 +122,40 @@ class AdminSecurityRepository(
                     "failedAttempts" to 0L,
                     "updatedAt" to FieldValue.serverTimestamp()
                 )
-            ).await()
-
-            secretRef.set(
+            )
+            batch.set(
+                secretRef,
                 mapOf(
                     "ownerUid" to uid,
                     "pinServerHash" to serverHash,
                     "updatedAt" to FieldValue.serverTimestamp()
                 )
-            ).await()
+            )
+            try {
+                batch.commit().await()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: FirebaseFirestoreException) {
+                handleFirestoreError(e, OperationType.CREATE, "batch[adminSecurity/owner_meta, adminSecurity/owner_secret]")
+                val msg = if (e.code == FirebaseFirestoreException.Code.PERMISSION_DENIED) {
+                    "PIN setup was blocked by an old adminSecurity/owner_meta or adminSecurity/owner_secret document. Delete both documents in the Firebase Console (adminSecurity collection) and try again."
+                } else {
+                    formatPathError("batch[adminSecurity/owner_meta, adminSecurity/owner_secret]", OperationType.CREATE, e)
+                }
+                return Result.failure(IllegalStateException(msg, e))
+            }
 
             // Immediately verify & unlock session on server via standard rate-limited challenge
             val unlockOutcome = verifyAndUnlockPinInternal(derivedProof, saltHex)
             if (unlockOutcome is PinVerifyOutcome.Unlocked) {
                 Result.success(Unit)
             } else {
-                Result.failure(IllegalStateException("PIN created, please sign in with your new PIN."))
+                val detail = when (unlockOutcome) {
+                    is PinVerifyOutcome.Error -> unlockOutcome.message
+                    is PinVerifyOutcome.RateLimited -> unlockOutcome.message
+                    else -> "PIN created, please enter your new PIN to unlock."
+                }
+                Result.failure(IllegalStateException(detail))
             }
         } catch (e: CancellationException) {
             throw e
@@ -290,10 +204,19 @@ class AdminSecurityRepository(
 
     private suspend fun verifyAndUnlockPinInternal(
         derivedProof: String,
-        saltHex: String
+        saltHex: String,
+        isInitialClaim: Boolean = false
     ): PinVerifyOutcome {
         val uid = requireUserId()
-        val metaSnap = metaRef.get().await()
+        val sessionPath = "adminSessions/$uid"
+        val metaSnap = try {
+            metaRef.get().await()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.GET, "adminSecurity/owner_meta")
+            return PinVerifyOutcome.Error(formatPathError("adminSecurity/owner_meta", OperationType.GET, e))
+        }
         val prevAttempt = metaSnap.getLong("attemptCount") ?: 0L
         val prevFailed = metaSnap.getLong("failedAttempts") ?: 0L
         val prevLockedUntil = metaSnap.getTimestamp("lockedUntil")
@@ -327,17 +250,22 @@ class AdminSecurityRepository(
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, "adminSecurity/owner_meta")
             val freshMeta = runCatching { metaRef.get().await() }.getOrNull()
             val freshLocked = freshMeta?.getTimestamp("lockedUntil")
             if (freshLocked != null && freshLocked.seconds > (System.currentTimeMillis() / 1000L)) {
                 return PinVerifyOutcome.LockedOut(freshLocked.seconds)
             }
-            return PinVerifyOutcome.RateLimited("Rate limit active. Wait 2 seconds before trying again.")
+            val freshLast = freshMeta?.getTimestamp("lastAttemptAt")
+            if (freshLast != null && ((System.currentTimeMillis() / 1000L) - freshLast.seconds) < 2L) {
+                return PinVerifyOutcome.RateLimited("Rate limit active at adminSecurity/owner_meta. Wait 2 seconds before trying again.")
+            }
+            return PinVerifyOutcome.Error(formatPathError("adminSecurity/owner_meta", OperationType.UPDATE, e))
         }
 
         // Step 2: Server-side SHA-256 verification on /adminSessions/{uid}
         val sessionExpires = Timestamp(java.util.Date(System.currentTimeMillis() + 2L * 60L * 60L * 1000L))
-        return try {
+        try {
             db.collection("adminSessions").document(uid).set(
                 mapOf(
                     "userId" to uid,
@@ -348,8 +276,26 @@ class AdminSecurityRepository(
                     "updatedAt" to FieldValue.serverTimestamp()
                 )
             ).await()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: FirebaseFirestoreException) {
+            handleFirestoreError(e, OperationType.CREATE, sessionPath)
+            return if (e.code == FirebaseFirestoreException.Code.PERMISSION_DENIED && !isInitialClaim) {
+                if (nextFailed >= 5L && lockOutTarget != null) {
+                    PinVerifyOutcome.LockedOut(lockOutTarget.seconds)
+                } else {
+                    PinVerifyOutcome.InvalidPin(attemptsRemaining = (5L - nextFailed).coerceAtLeast(0L).toInt())
+                }
+            } else {
+                PinVerifyOutcome.Error(formatPathError(sessionPath, OperationType.CREATE, e))
+            }
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.CREATE, sessionPath)
+            return PinVerifyOutcome.Error(formatPathError(sessionPath, OperationType.CREATE, e))
+        }
 
-            // Step 3: Clear failedAttempts = 0 (only permitted by server after unlocked session matches attemptCount)
+        // Step 3: Clear failedAttempts = 0 (only permitted by server after unlocked session matches attemptCount)
+        return try {
             metaRef.update(
                 mapOf(
                     "failedAttempts" to 0L,
@@ -357,22 +303,12 @@ class AdminSecurityRepository(
                     "updatedAt" to FieldValue.serverTimestamp()
                 )
             ).await()
-
             PinVerifyOutcome.Unlocked
         } catch (e: CancellationException) {
             throw e
-        } catch (e: FirebaseFirestoreException) {
-            if (e.code == FirebaseFirestoreException.Code.PERMISSION_DENIED) {
-                if (nextFailed >= 5L && lockOutTarget != null) {
-                    PinVerifyOutcome.LockedOut(lockOutTarget.seconds)
-                } else {
-                    PinVerifyOutcome.InvalidPin(attemptsRemaining = (5L - nextFailed).coerceAtLeast(0L).toInt())
-                }
-            } else {
-                PinVerifyOutcome.Error(e.message ?: "Verification error")
-            }
         } catch (e: Exception) {
-            PinVerifyOutcome.Error(e.message ?: "Verification error")
+            handleFirestoreError(e, OperationType.UPDATE, "adminSecurity/owner_meta")
+            PinVerifyOutcome.Error(formatPathError("adminSecurity/owner_meta", OperationType.UPDATE, e))
         }
     }
 

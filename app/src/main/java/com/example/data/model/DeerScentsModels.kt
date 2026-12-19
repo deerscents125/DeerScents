@@ -147,13 +147,18 @@ data class UserProfile(
     val transfersAmountToday: Long = 0L,
     val transfersDate: String? = null,
     val megaDeerChampionUnlocked: Boolean = false,
+    // Luxury Wallet v2 fields (all defaulted for safe migration)
+    val dailyStreakCount: Long = 0L,
+    val lastStreakDate: String? = null,
+    val walletPinHash: String? = null,
+    val walletPinSalt: String? = null,
+    val referralRewardPaidToReferrer: Boolean = false,
     @ServerTimestamp val createdAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null
 ) {
     fun effectivePurchasedCoins(): Long = purchasedCoins.coerceAtLeast(0L)
 
     fun effectiveRewardCoins(): Long {
-        val explicitTotal = purchasedCoins + rewardCoins
         return if (rewardCoins == 0L && purchasedCoins == 0L && deerCoins > 0L) {
             deerCoins
         } else {
@@ -165,6 +170,13 @@ data class UserProfile(
         val split = effectivePurchasedCoins() + effectiveRewardCoins()
         return maxOf(deerCoins, split).coerceAtLeast(0L)
     }
+
+    fun hasWalletPin(): Boolean = !walletPinHash.isNullOrBlank() && !walletPinSalt.isNullOrBlank()
+
+    fun deerId(): String = referralCode.takeIf { it.isNotBlank() }
+        ?: DeerCoinEconomyDefaults.buildReferralCode(userId)
+
+    fun maskedEmail(): String = DeerCoinEconomyDefaults.maskEmail(email)
 }
 
 @Keep
@@ -297,32 +309,47 @@ data class AppSettings(
     val shopAnnouncement: String = "",
     // Master Control Switches
     val coinEarningEnabled: Boolean = true,
-    val coinBuyingEnabled: Boolean = false,
+    val coinBuyingEnabled: Boolean = true,
     val coinTransfersEnabled: Boolean = true,
-    val allowRewardCoinTransfers: Boolean = false,
-    val allowPurchasedCoinTransfers: Boolean = false,
+    val allowRewardCoinTransfers: Boolean = true,
+    val allowPurchasedCoinTransfers: Boolean = true,
     val coinRedemptionEnabled: Boolean = true,
     val cashWithdrawalEnabled: Boolean = false,
     // Payment Provider Merchant Readiness Flags
     val jazzCashMerchantApproved: Boolean = false,
     val easypaisaMerchantApproved: Boolean = false,
     val serverPaymentVerifierConfigured: Boolean = false,
+    val manualPaymentsEnabled: Boolean = true,
+    val easypaisaNumber: String = "0315-3858444",
+    val jazzCashNumber: String = "0315-3858444",
+    val paymentAccountName: String = "DEER SCENTS",
     // Admin-Controlled Reward Amounts & Limits
     val coinValuePkr: Long = 1L,
     val dailyLoginRewardCoins: Long = 5L,
+    val dailyStreakBonusCoins: Long = 5L,
     val challengeWinRewardCoins: Long = 10L,
     val weeklyCompetitionRewardCoins: Long = 50L,
+    val weeklyDoubleCoinsActive: Boolean = false,
+    val coinEarnMultiplier: Double = 1.0,
     val perfumePurchaseRewardCoins: Long = 25L,
     val specialEventRewardCoins: Long = 20L,
     val specialEventTitle: String = "DEER SCENTS Festive Bonus",
     val specialEventActive: Boolean = false,
     val referralRewardCoins: Long = 30L,
+    val referralGamesRequired: Long = 3L,
+    val minTransferCoins: Long = 1L,
     val dailyTransferLimitCoins: Long = 500L,
     val maxSingleTransferCoins: Long = 250L,
     val maxTransfersPerDay: Long = 5L,
+    val transferFeePercent: Long = 0L,
+    val minAccountAgeHours: Long = 0L,
     val vipSilverThreshold: Long = 500L,
     val vipGoldThreshold: Long = 2000L,
     val vipPlatinumThreshold: Long = 5000L,
+    val vipRoyalThreshold: Long = 10000L,
+    val vipImperialThreshold: Long = 25000L,
+    val deerArrowsHintCostCoins: Long = 5L,
+    val deerArrowsFreeHintsPerDay: Long = 3L,
     @ServerTimestamp val updatedAt: Timestamp? = null
 )
 
@@ -576,6 +603,32 @@ enum class ArcadeGameId(
         isExpansion = true,
         isFeaturedInArcade = true,
         tutorialTip = "Assign villagers to Wheat Farms, Campfire & DEER SCENTS Fragrance Workshops. Tap plots to build Huts, Watchtowers, and fulfill stage quotas."
+    ),
+    DEER_ARROWS(
+        id = "deer_arrows",
+        title = "DEER ARROWS",
+        subtitle = "Obsidian & Gold Arrow Escape Puzzle • 1,000 Guaranteed-Solvable Stages",
+        genre = "Logic Puzzle",
+        dailyChallengeText = "Solve a DEER ARROWS puzzle stage without losing all hearts",
+        coinRewardLabel = "+1 Coin / Stage",
+        maxRewardCoins = 1,
+        totalStages = 1000,
+        isExpansion = true,
+        isFeaturedInArcade = true,
+        tutorialTip = "Tap arrows whose head ray is clear to slide them out of the obsidian board. Clear blockers to unlock golden padlocks, tap sapphire arrows to rotate, and use daily free hints wisely."
+    ),
+    DEER_LAKE_DUO(
+        id = "deer_lake_duo",
+        title = "DEER LAKE DUO",
+        subtitle = "2-Player Mountain Lake Co-Op Dock Run • 1,000 Scenic Stages",
+        genre = "Co-Op Adventure",
+        dailyChallengeText = "Cross a DEER LAKE DUO dock stage together or with an AI partner",
+        coinRewardLabel = "+1 Coin / Stage",
+        maxRewardCoins = 1,
+        totalStages = 1000,
+        isExpansion = true,
+        isFeaturedInArcade = true,
+        tutorialTip = "Split screen: P1 controls the left half, P2 the right half (or enable Solo AI Partner). Jump missing planks, slide under low branches, open Co-Op Gates together, and tap HELP if a partner splashes!"
     ),
     ESSENCE_CATCH(
         id = "essence_catch",

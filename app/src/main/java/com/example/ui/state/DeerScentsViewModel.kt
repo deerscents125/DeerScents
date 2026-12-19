@@ -9,13 +9,13 @@ import com.example.data.model.AdminAuditLog
 import com.example.data.model.AdminSessionState
 import com.example.data.model.AdminUserRecord
 import com.example.data.model.AppSettings
-import com.example.data.model.BootstrapStatus
 import com.example.data.model.CartItem
 import com.example.data.model.CoinPackage
 import com.example.data.model.CoinPurchaseRequest
 import com.example.data.model.CoinTransaction
 import com.example.data.model.CoinTransfer
 import com.example.data.model.DiscountCoupon
+import com.example.data.model.FraudAnomaly
 import com.example.data.model.GameConfig
 import com.example.data.model.GameStat
 import com.example.data.model.GiftRedemption
@@ -32,6 +32,7 @@ import com.example.data.model.RewardRedemption
 import com.example.data.model.SpecialOffer
 import com.example.data.model.SuspiciousActivityReport
 import com.example.data.model.Tournament
+import com.example.data.model.TransferReceipt
 import com.example.data.model.UiState
 import com.example.data.model.UserProfile
 import com.example.data.model.WalletDirectoryEntry
@@ -43,8 +44,11 @@ import com.example.data.remote.DeerScentsRepository
 import com.example.data.remote.GamingUniverseRepository
 import com.example.data.remote.PinVerifyOutcome
 import com.example.util.FirebaseStorageHelper
+import com.google.firebase.Firebase
+import com.google.firebase.auth.auth
 import com.google.firebase.firestore.FirebaseFirestoreException
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -77,6 +81,9 @@ class DeerScentsViewModel(
     private val _isAdmin = MutableStateFlow(false)
     val isAdmin: StateFlow<Boolean> = _isAdmin.asStateFlow()
 
+    private val _isAdminCheckComplete = MutableStateFlow(false)
+    val isAdminCheckComplete: StateFlow<Boolean> = _isAdminCheckComplete.asStateFlow()
+
     private val _selectedProductIdForReviews = MutableStateFlow<String?>(null)
     private val _activeLudoRoomId = MutableStateFlow<String?>(null)
     private val _selectedAdminCustomerId = MutableStateFlow<String?>(null)
@@ -84,6 +91,9 @@ class DeerScentsViewModel(
 
     private val _toastEvents = MutableSharedFlow<String>(extraBufferCapacity = 8)
     val toastEvents: SharedFlow<String> = _toastEvents.asSharedFlow()
+
+    private val _walletCelebrationEvents = MutableSharedFlow<String>(extraBufferCapacity = 8)
+    val walletCelebrationEvents: SharedFlow<String> = _walletCelebrationEvents.asSharedFlow()
 
     private fun <T> Flow<T>.toUiStateFlow(tag: String): StateFlow<UiState<T>> =
         this.map<T, UiState<T>> { UiState.Success(it) }
@@ -199,9 +209,6 @@ class DeerScentsViewModel(
             if (unlocked) gamingRepository.observeAdminAuditLogs() else flowOf(emptyList())
         }.toUiStateFlow("adminAuditLogs")
 
-    val bootstrapStatusState: StateFlow<UiState<BootstrapStatus>> =
-        adminSecurityRepository.observeBootstrapStatus().toUiStateFlow("bootstrapStatus")
-
     // Deer Coin Economy User Flows
     val coinPackagesState: StateFlow<UiState<List<CoinPackage>>> =
         economyRepository.observeCoinPackages().toUiStateFlow("coinPackages")
@@ -263,6 +270,7 @@ class DeerScentsViewModel(
             repository.ensureUserProfile(displayName, email)
             val admin = repository.checkIsAdmin(currentUserId, email, isEmailVerified)
             _isAdmin.value = admin
+            _isAdminCheckComplete.value = true
         }
         viewModelScope.launch {
             adminSessionState.collect { st ->
@@ -280,17 +288,14 @@ class DeerScentsViewModel(
         }
     }
 
-    fun claimInitialSuperAdmin(pin: String, onDone: (Result<Unit>) -> Unit) {
+    fun refreshAdminAccess() {
         viewModelScope.launch {
-            val res = adminSecurityRepository.claimInitialSuperAdmin(pin.toCharArray())
-            if (res.isSuccess) {
-                _isAdmin.value = true
-                _isAdminSessionUnlocked.value = true
-                repository.seedInitialSignatureCatalog()
-                coinAdminRepository.seedEconomyDefaultsIfEmpty()
-                _toastEvents.tryEmit("Super Admin ownership claimed & secured with 2FA Master PIN!")
-            }
-            onDone(res)
+            _isAdminCheckComplete.value = false
+            val liveUser = Firebase.auth.currentUser
+            runCatching { liveUser?.getIdToken(true)?.await() }
+            val liveVerified = isEmailVerified || (liveUser?.isEmailVerified == true)
+            _isAdmin.value = repository.checkIsAdmin(currentUserId, email, liveVerified)
+            _isAdminCheckComplete.value = true
         }
     }
 
@@ -848,10 +853,35 @@ class DeerScentsViewModel(
     }
 
     // --- Deer Coin Economy User Actions ---
+    fun ensureWalletDirectorySynced(profile: UserProfile? = null) {
+        viewModelScope.launch {
+            economyRepository.ensureWalletDirectorySynced(profile)
+        }
+    }
+
+    fun setWalletPin(pin: String, onDone: (Result<Unit>) -> Unit = {}) {
+        viewModelScope.launch {
+            val res = economyRepository.setWalletPin(pin)
+            res.onSuccess {
+                _toastEvents.tryEmit("Wallet PIN saved securely")
+                _walletCelebrationEvents.tryEmit("PIN Protected")
+            }.onFailure {
+                _toastEvents.tryEmit(it.message ?: "Failed to save Wallet PIN")
+            }
+            onDone(res)
+        }
+    }
+
+    fun verifyWalletPin(pin: String, profile: UserProfile): Boolean =
+        economyRepository.verifyWalletPin(pin, profile)
+
     fun claimPromotionalReward(claimType: String, referenceId: String? = null) {
         viewModelScope.launch {
             economyRepository.claimPromotionalReward(claimType, referenceId)
-                .onSuccess { coins -> _toastEvents.tryEmit("+$coins Promotional Deer Coins credited!") }
+                .onSuccess { coins ->
+                    _toastEvents.tryEmit("+$coins Deer Coins credited!")
+                    _walletCelebrationEvents.tryEmit("+$coins Coins!")
+                }
                 .onFailure { _toastEvents.tryEmit(it.message ?: "Could not claim reward") }
         }
     }
@@ -861,9 +891,22 @@ class DeerScentsViewModel(
             economyRepository.claimReferralCode(enteredCode)
                 .onSuccess { coins ->
                     _toastEvents.tryEmit("+$coins Referral Deer Coins credited!")
+                    _walletCelebrationEvents.tryEmit("+$coins Referral Bonus!")
                     onDone()
                 }
                 .onFailure { _toastEvents.tryEmit(it.message ?: "Referral failed") }
+        }
+    }
+
+    fun claimTwoSidedReferralPayout(onDone: () -> Unit = {}) {
+        viewModelScope.launch {
+            economyRepository.claimTwoSidedReferralPayout()
+                .onSuccess { coins ->
+                    _toastEvents.tryEmit("+$coins bonus delivered to your referrer!")
+                    _walletCelebrationEvents.tryEmit("Referral Unlocked!")
+                    onDone()
+                }
+                .onFailure { _toastEvents.tryEmit(it.message ?: "Milestone not unlocked yet") }
         }
     }
 
@@ -883,9 +926,57 @@ class DeerScentsViewModel(
         viewModelScope.launch {
             val res = economyRepository.sendCoinsTransfer(recipient, coinType, amount, note)
             res.onSuccess {
-                _toastEvents.tryEmit("Sent $amount $coinType Deer Coins to ${recipient.displayName}")
+                _toastEvents.tryEmit("Sent $amount Deer Coins to ${recipient.displayName}")
+                _walletCelebrationEvents.tryEmit("Sent $amount Coins!")
             }.onFailure {
                 _toastEvents.tryEmit(it.message ?: "Transfer failed")
+            }
+            onDone(res)
+        }
+    }
+
+    fun sendCoinsTransferReceipt(
+        recipient: WalletDirectoryEntry,
+        coinType: String,
+        amount: Long,
+        note: String,
+        onDone: (Result<TransferReceipt>) -> Unit
+    ) {
+        viewModelScope.launch {
+            val res = economyRepository.sendCoinsTransferReceipt(recipient, coinType, amount, note)
+            res.onSuccess { receipt ->
+                _toastEvents.tryEmit("Sent ${receipt.grossAmount} Deer Coins to ${receipt.recipientName}")
+                _walletCelebrationEvents.tryEmit("Transfer Complete!")
+            }.onFailure {
+                _toastEvents.tryEmit(it.message ?: "Transfer failed")
+            }
+            onDone(res)
+        }
+    }
+
+    fun submitManualCoinPurchase(
+        pkg: CoinPackage,
+        provider: PaymentProviderId,
+        senderPhone: String,
+        providerRef: String,
+        note: String,
+        screenshotDataUrl: String?,
+        onDone: (Result<String>) -> Unit = {}
+    ) {
+        viewModelScope.launch {
+            val res = economyRepository.submitManualCoinPurchase(
+                pkg = pkg,
+                provider = provider,
+                senderPhone = senderPhone,
+                providerRef = providerRef,
+                note = note,
+                screenshotDataUrl = screenshotDataUrl
+            )
+            res.onSuccess {
+                _toastEvents.tryEmit("Payment proof submitted! Admin will approve shortly.")
+                _walletCelebrationEvents.tryEmit("Request Submitted!")
+            }.onFailure {
+                _toastEvents.tryEmit(it.message ?: "Could not submit payment proof")
             }
             onDone(res)
         }
@@ -904,6 +995,7 @@ class DeerScentsViewModel(
             economyRepository.redeemCatalogReward(reward, shippingAddress)
                 .onSuccess { code ->
                     _toastEvents.tryEmit("Reward unlocked! Code: $code")
+                    _walletCelebrationEvents.tryEmit("Reward Redeemed!")
                     onVoucher(code)
                 }
                 .onFailure { _toastEvents.tryEmit(it.message ?: "Redemption failed") }
@@ -914,10 +1006,24 @@ class DeerScentsViewModel(
         viewModelScope.launch {
             economyRepository.submitTransferDispute(transfer, reason)
                 .onSuccess {
-                    _toastEvents.tryEmit("Dispute submitted for Super Admin review")
+                    _toastEvents.tryEmit("Dispute submitted for Admin review")
                     onDone()
                 }
                 .onFailure { _toastEvents.tryEmit(it.message ?: "Failed to submit dispute") }
+        }
+    }
+
+    fun detectFraudAnomalies(users: List<UserProfile>, transfers: List<CoinTransfer>): List<FraudAnomaly> =
+        coinAdminRepository.detectFraudAnomalies(users, transfers)
+
+    fun spendGameHintCoins(amount: Long, reason: String, onDone: (Boolean) -> Unit) {
+        viewModelScope.launch {
+            economyRepository.spendGameHintCoins(amount, reason)
+                .onSuccess { onDone(true) }
+                .onFailure {
+                    _toastEvents.tryEmit(it.message ?: "Could not spend hint coins")
+                    onDone(false)
+                }
         }
     }
 

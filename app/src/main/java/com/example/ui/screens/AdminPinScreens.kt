@@ -51,7 +51,6 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import com.example.data.model.BootstrapStatus
 import com.example.data.model.OwnerPinMeta
 import com.example.data.remote.PinVerifyOutcome
 import com.example.ui.components.DeerScentsLogoBadge
@@ -70,11 +69,11 @@ import kotlinx.coroutines.delay
 fun AdminPinAuthScreen(
     isAuthorizedAdmin: Boolean,
     isEmailVerified: Boolean,
-    bootstrapStatus: BootstrapStatus?,
     ownerEmail: String?,
     ownerPinMeta: OwnerPinMeta?,
     isLoadingMeta: Boolean,
-    onClaimInitialSuperAdmin: (pin: String, onDone: (Result<Unit>) -> Unit) -> Unit,
+    isCheckingAdmin: Boolean = false,
+    onRefreshAdminAccess: () -> Unit = {},
     onSetupPin: (pin: String, onDone: (Result<Unit>) -> Unit) -> Unit,
     onVerifyPin: (pin: String, onOutcome: (PinVerifyOutcome) -> Unit) -> Unit,
     onUnlockedSuccess: () -> Unit,
@@ -83,9 +82,26 @@ fun AdminPinAuthScreen(
 ) {
     BackHandler { onCancel() }
 
-    val canClaimInitial = !isAuthorizedAdmin && isEmailVerified && bootstrapStatus?.claimed == false
+    if (!isAuthorizedAdmin && isCheckingAdmin) {
+        Column(
+            modifier = modifier
+                .fillMaxSize()
+                .background(ObsidianBlack)
+                .padding(24.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center
+        ) {
+            CircularProgressIndicator(color = LuxuryGold, modifier = Modifier.size(36.dp))
+            Spacer(Modifier.height(14.dp))
+            Text(
+                "Checking admin access...",
+                style = MaterialTheme.typography.titleMedium.copy(color = PureWhite, fontWeight = FontWeight.SemiBold)
+            )
+        }
+        return
+    }
 
-    if (!isAuthorizedAdmin && !canClaimInitial) {
+    if (!isAuthorizedAdmin) {
         Column(
             modifier = modifier
                 .fillMaxSize()
@@ -97,31 +113,40 @@ fun AdminPinAuthScreen(
             Icon(Icons.Filled.Shield, contentDescription = null, tint = CrimsonError, modifier = Modifier.size(56.dp))
             Spacer(Modifier.height(12.dp))
             Text("Access Denied", style = MaterialTheme.typography.headlineSmall.copy(color = PureWhite, fontWeight = FontWeight.Bold))
+            Spacer(Modifier.height(6.dp))
             Text(
-                if (bootstrapStatus?.claimed == true) {
-                    "Super Admin ownership is already assigned. Contact the Super Admin for role-based access."
+                if (!isEmailVerified) {
+                    "Admin access requires a verified Google account."
                 } else {
-                    "Super Admin setup requires a verified Google account."
+                    "This Google account is not authorized as an admin."
                 },
                 style = MaterialTheme.typography.bodyMedium.copy(color = PureWhite.copy(alpha = 0.72f)),
                 textAlign = TextAlign.Center
             )
+            if (!ownerEmail.isNullOrBlank()) {
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    "Signed in: $ownerEmail",
+                    style = MaterialTheme.typography.labelMedium.copy(color = ElectricCyan),
+                    textAlign = TextAlign.Center
+                )
+            }
             Spacer(Modifier.height(16.dp))
-            Button(onClick = onCancel, colors = ButtonDefaults.buttonColors(containerColor = LuxuryGold, contentColor = RoyalBlueDeep)) {
-                Text("Return to Profile", fontWeight = FontWeight.Bold)
+            Button(
+                onClick = onRefreshAdminAccess,
+                colors = ButtonDefaults.buttonColors(containerColor = LuxuryGold, contentColor = RoyalBlueDeep),
+                modifier = Modifier.testTag("admin_refresh_access_button")
+            ) {
+                Text("Refresh Admin Access", fontWeight = FontWeight.Bold)
+            }
+            Spacer(Modifier.height(10.dp))
+            OutlinedButton(
+                onClick = onCancel,
+                border = BorderStroke(1.dp, PureWhite.copy(alpha = 0.35f))
+            ) {
+                Text("Return to Profile", color = PureWhite)
             }
         }
-        return
-    }
-
-    if (canClaimInitial) {
-        InitialSuperAdminClaimView(
-            ownerEmail = ownerEmail,
-            onClaimInitialSuperAdmin = onClaimInitialSuperAdmin,
-            onUnlockedSuccess = onUnlockedSuccess,
-            onCancel = onCancel,
-            modifier = modifier
-        )
         return
     }
 
@@ -463,127 +488,3 @@ fun ChangeAdminPinDialog(
     )
 }
 
-@Composable
-private fun InitialSuperAdminClaimView(
-    ownerEmail: String?,
-    onClaimInitialSuperAdmin: (pin: String, onDone: (Result<Unit>) -> Unit) -> Unit,
-    onUnlockedSuccess: () -> Unit,
-    onCancel: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    var phraseInput by remember { mutableStateOf("") }
-    var pinInput by remember { mutableStateOf("") }
-    var confirmPinInput by remember { mutableStateOf("") }
-    var errorMessage by remember { mutableStateOf<String?>(null) }
-    var busy by remember { mutableStateOf(false) }
-
-    Column(
-        modifier = modifier
-            .fillMaxSize()
-            .background(Brush.verticalGradient(listOf(ObsidianBlack, RoyalBlueDeep, ObsidianBlack)))
-            .verticalScroll(rememberScrollState())
-            .padding(20.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center
-    ) {
-        DeerScentsLogoBadge(size = 76.dp)
-        Spacer(Modifier.height(12.dp))
-        Text(
-            text = "INITIAL SUPER ADMIN SETUP",
-            style = MaterialTheme.typography.labelMedium.copy(color = LuxuryGold, fontWeight = FontWeight.Bold)
-        )
-        Spacer(Modifier.height(6.dp))
-        Text(
-            text = "Claim Super Admin Ownership",
-            style = MaterialTheme.typography.headlineMedium.copy(color = PureWhite, fontWeight = FontWeight.Bold),
-            textAlign = TextAlign.Center
-        )
-        Text(
-            text = "Signed-in Verified Account: ${ownerEmail ?: "Unknown"}",
-            style = MaterialTheme.typography.bodySmall.copy(color = ElectricCyan),
-            textAlign = TextAlign.Center
-        )
-        Spacer(Modifier.height(18.dp))
-
-        Card(
-            shape = RoundedCornerShape(20.dp),
-            colors = CardDefaults.cardColors(containerColor = ObsidianSurface),
-            border = BorderStroke(1.dp, LuxuryGold.copy(alpha = 0.6f)),
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            Column(modifier = Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text(
-                    text = "One-time ownership initialization: No email or password is hardcoded. Claiming binds this verified UID in Firestore security rules and locks future claims permanently.",
-                    style = MaterialTheme.typography.bodySmall.copy(color = PureWhite.copy(alpha = 0.8f))
-                )
-                OutlinedTextField(
-                    value = phraseInput,
-                    onValueChange = { phraseInput = it.uppercase(); errorMessage = null },
-                    label = { Text("Type CLAIM SUPER ADMIN to confirm") },
-                    singleLine = true,
-                    colors = darkGoldFieldColors(),
-                    modifier = Modifier.fillMaxWidth().testTag("claim_super_admin_phrase")
-                )
-                OutlinedTextField(
-                    value = pinInput,
-                    onValueChange = { pinInput = it.filter { ch -> ch.isDigit() }.take(8); errorMessage = null },
-                    label = { Text("Create 2FA Master PIN (4–8 digits)") },
-                    visualTransformation = PasswordVisualTransformation(),
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
-                    singleLine = true,
-                    colors = darkGoldFieldColors(),
-                    modifier = Modifier.fillMaxWidth().testTag("claim_super_admin_pin")
-                )
-                OutlinedTextField(
-                    value = confirmPinInput,
-                    onValueChange = { confirmPinInput = it.filter { ch -> ch.isDigit() }.take(8); errorMessage = null },
-                    label = { Text("Confirm 2FA Master PIN") },
-                    visualTransformation = PasswordVisualTransformation(),
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
-                    singleLine = true,
-                    colors = darkGoldFieldColors(),
-                    modifier = Modifier.fillMaxWidth().testTag("claim_super_admin_pin_confirm")
-                )
-                if (!errorMessage.isNullOrBlank()) {
-                    Text(errorMessage ?: "", style = MaterialTheme.typography.bodySmall.copy(color = CrimsonError, fontWeight = FontWeight.SemiBold))
-                }
-                Button(
-                    onClick = {
-                        if (phraseInput.trim() != "CLAIM SUPER ADMIN") {
-                            errorMessage = "Type CLAIM SUPER ADMIN to authorize ownership."
-                            return@Button
-                        }
-                        if (pinInput.length !in 4..8 || pinInput != confirmPinInput) {
-                            errorMessage = "Enter and confirm a matching 4–8 digit PIN."
-                            return@Button
-                        }
-                        val pinCopy = pinInput
-                        pinInput = ""; confirmPinInput = ""
-                        busy = true
-                        onClaimInitialSuperAdmin(pinCopy) { res ->
-                            busy = false
-                            res.onSuccess { onUnlockedSuccess() }
-                                .onFailure { errorMessage = it.message ?: "Super Admin claim failed" }
-                        }
-                    },
-                    enabled = !busy,
-                    colors = ButtonDefaults.buttonColors(containerColor = LuxuryGold, contentColor = RoyalBlueDeep),
-                    shape = RoundedCornerShape(12.dp),
-                    modifier = Modifier.fillMaxWidth().height(50.dp).testTag("claim_super_admin_submit")
-                ) {
-                    Icon(Icons.Filled.VerifiedUser, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(8.dp))
-                    Text(if (busy) "Claiming & Securing..." else "Claim Super Admin & Set 2FA PIN", fontWeight = FontWeight.Bold)
-                }
-                OutlinedButton(
-                    onClick = onCancel,
-                    border = BorderStroke(1.dp, PureWhite.copy(alpha = 0.3f)),
-                    colors = ButtonDefaults.outlinedButtonColors(contentColor = PureWhite),
-                    modifier = Modifier.fillMaxWidth().height(48.dp)
-                ) {
-                    Text("Cancel")
-                }
-            }
-        }
-    }
-}

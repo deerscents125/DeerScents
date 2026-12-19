@@ -35,7 +35,9 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.example.data.model.AppSettings
 import com.example.data.model.CoinTransfer
+import com.example.data.model.FraudAnomaly
 import com.example.data.model.SuspiciousActivityReport
+import com.example.data.model.UserProfile
 import com.example.data.model.WalletDispute
 import com.example.ui.theme.AlabasterSurface
 import com.example.ui.theme.CrimsonError
@@ -56,11 +58,17 @@ fun AdminTransfersDisputesTab(
     disputes: List<WalletDispute>,
     onSaveAppSettings: (AppSettings) -> Unit,
     onReviewSuspiciousActivity: (reportId: String, userId: String, status: String, note: String, clearFlag: Boolean) -> Unit,
-    onResolveDispute: (disputeId: String, transferId: String, reverseCoins: Boolean, note: String) -> Unit
+    onResolveDispute: (disputeId: String, transferId: String, reverseCoins: Boolean, note: String) -> Unit,
+    fraudAnomalies: List<FraudAnomaly> = emptyList(),
+    users: List<UserProfile> = emptyList(),
+    onFreezeUserWallet: (userId: String, freeze: Boolean, reason: String) -> Unit = { _, _, _ -> }
 ) {
+    var minTransferText by remember(appSettings.minTransferCoins) { mutableStateOf(appSettings.minTransferCoins.toString()) }
     var dailyLimitText by remember(appSettings.dailyTransferLimitCoins) { mutableStateOf(appSettings.dailyTransferLimitCoins.toString()) }
     var maxSingleText by remember(appSettings.maxSingleTransferCoins) { mutableStateOf(appSettings.maxSingleTransferCoins.toString()) }
     var maxCountText by remember(appSettings.maxTransfersPerDay) { mutableStateOf(appSettings.maxTransfersPerDay.toString()) }
+    var feePctText by remember(appSettings.transferFeePercent) { mutableStateOf(appSettings.transferFeePercent.toString()) }
+    var minAgeHoursText by remember(appSettings.minAccountAgeHours) { mutableStateOf(appSettings.minAccountAgeHours.toString()) }
 
     var activeDispute by remember { mutableStateOf<WalletDispute?>(null) }
     var disputeNote by remember { mutableStateOf("") }
@@ -77,8 +85,16 @@ fun AdminTransfersDisputesTab(
         item {
             Card(shape = RoundedCornerShape(16.dp), colors = CardDefaults.cardColors(containerColor = AlabasterSurface), border = BorderStroke(1.dp, SoftBorder)) {
                 Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("Configure Transfer Limits", style = MaterialTheme.typography.titleSmall.copy(color = RoyalBlue, fontWeight = FontWeight.Bold))
+                    Text("Configure Transfer Limits, Fee & Safety", style = MaterialTheme.typography.titleSmall.copy(color = RoyalBlue, fontWeight = FontWeight.Bold))
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedTextField(
+                            value = minTransferText,
+                            onValueChange = { minTransferText = it.filter { c -> c.isDigit() } },
+                            label = { Text("Min Tx") },
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                            singleLine = true,
+                            modifier = Modifier.weight(1f)
+                        )
                         OutlinedTextField(
                             value = maxSingleText,
                             onValueChange = { maxSingleText = it.filter { c -> c.isDigit() } },
@@ -95,10 +111,28 @@ fun AdminTransfersDisputesTab(
                             singleLine = true,
                             modifier = Modifier.weight(1f)
                         )
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         OutlinedTextField(
                             value = maxCountText,
                             onValueChange = { maxCountText = it.filter { c -> c.isDigit() } },
                             label = { Text("Max/Day") },
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                            singleLine = true,
+                            modifier = Modifier.weight(1f)
+                        )
+                        OutlinedTextField(
+                            value = feePctText,
+                            onValueChange = { feePctText = it.filter { c -> c.isDigit() } },
+                            label = { Text("Fee %") },
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                            singleLine = true,
+                            modifier = Modifier.weight(1f)
+                        )
+                        OutlinedTextField(
+                            value = minAgeHoursText,
+                            onValueChange = { minAgeHoursText = it.filter { c -> c.isDigit() } },
+                            label = { Text("Min Age Hr") },
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                             singleLine = true,
                             modifier = Modifier.weight(1f)
@@ -108,15 +142,56 @@ fun AdminTransfersDisputesTab(
                         onClick = {
                             onSaveAppSettings(
                                 appSettings.copy(
-                                    maxSingleTransferCoins = (maxSingleText.toLongOrNull() ?: 250L).coerceIn(1L, 50000L),
-                                    dailyTransferLimitCoins = (dailyLimitText.toLongOrNull() ?: 500L).coerceIn(1L, 100000L),
-                                    maxTransfersPerDay = (maxCountText.toLongOrNull() ?: 5L).coerceIn(1L, 50L)
+                                    minTransferCoins = (minTransferText.toLongOrNull() ?: 1L).coerceIn(1L, 10_000L),
+                                    maxSingleTransferCoins = (maxSingleText.toLongOrNull() ?: 250L).coerceIn(1L, 50_000L),
+                                    dailyTransferLimitCoins = (dailyLimitText.toLongOrNull() ?: 500L).coerceIn(1L, 100_000L),
+                                    maxTransfersPerDay = (maxCountText.toLongOrNull() ?: 5L).coerceIn(1L, 100L),
+                                    transferFeePercent = (feePctText.toLongOrNull() ?: 0L).coerceIn(0L, 25L),
+                                    minAccountAgeHours = (minAgeHoursText.toLongOrNull() ?: 0L).coerceIn(0L, 720L)
                                 )
                             )
                         },
                         colors = ButtonDefaults.buttonColors(containerColor = RoyalBlue),
                         modifier = Modifier.fillMaxWidth()
-                    ) { Text("Save Transfer Limits") }
+                    ) { Text("Save Transfer Limits & Fee") }
+                }
+            }
+        }
+
+        // Live Fraud Panel (velocity, circular A<->B, fan-in)
+        item {
+            Text(
+                "Live Fraud Anomaly Detection (${fraudAnomalies.size})",
+                style = MaterialTheme.typography.titleMedium.copy(color = CrimsonError, fontWeight = FontWeight.Bold)
+            )
+        }
+        if (fraudAnomalies.isEmpty()) {
+            item {
+                Text("No abnormal earn/send loops or fan-in clusters detected.", style = MaterialTheme.typography.bodySmall.copy(color = EmeraldSuccess))
+            }
+        } else {
+            items(fraudAnomalies, key = { it.key }) { anom ->
+                val targetUser = users.firstOrNull { it.userId == anom.userId }
+                val alreadyFrozen = targetUser?.walletFrozen == true
+                Card(
+                    shape = RoundedCornerShape(14.dp),
+                    colors = CardDefaults.cardColors(containerColor = PureWhite),
+                    border = BorderStroke(1.dp, if (anom.severity == "HIGH") CrimsonError else WarmAmber)
+                ) {
+                    Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                            Text("${anom.userName} • ${anom.category}", style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold))
+                            Text(anom.severity, style = MaterialTheme.typography.labelSmall.copy(color = if (anom.severity == "HIGH") CrimsonError else WarmAmber, fontWeight = FontWeight.Bold))
+                        }
+                        Text(anom.summary, style = MaterialTheme.typography.bodySmall)
+                        Button(
+                            onClick = { onFreezeUserWallet(anom.userId, !alreadyFrozen, "Fraud panel: ${anom.category}") },
+                            colors = ButtonDefaults.buttonColors(containerColor = if (alreadyFrozen) EmeraldSuccess else CrimsonError),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text(if (alreadyFrozen) "Unfreeze Wallet" else "One-Tap Freeze Wallet")
+                        }
+                    }
                 }
             }
         }

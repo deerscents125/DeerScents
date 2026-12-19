@@ -24,6 +24,7 @@ import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.FirebaseFirestoreException
 import com.google.firebase.firestore.Query
+import com.google.firebase.firestore.Source
 import com.google.firebase.firestore.snapshots
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
@@ -223,17 +224,23 @@ class DeerScentsRepository(
 
     suspend fun checkIsAdmin(uid: String, email: String?, emailVerified: Boolean): Boolean {
         return try {
-            val adminDoc = db.collection("admins").document(uid).get().await()
-            if (adminDoc.exists()) return true
-            if (emailVerified) {
-                val superDoc = runCatching {
-                    db.collection("adminSecurity").document("super_admin").get().await()
-                }.getOrNull()
-                if (superDoc != null && superDoc.exists() && superDoc.getString("superAdminUid") == uid) {
-                    return true
-                }
+            val liveUser = auth.currentUser
+            val verified = emailVerified || (liveUser?.isEmailVerified == true)
+            val resolvedEmail = (email ?: liveUser?.email ?: "").trim().lowercase(Locale.US)
+            if (verified && resolvedEmail == PRIMARY_ADMIN_EMAIL) {
+                return true
             }
-            false
+            val serverRes = runCatching {
+                db.collection("admins").document(uid).get(Source.SERVER).await()
+            }
+            val adminDoc = if (serverRes.isSuccess) {
+                serverRes.getOrNull()
+            } else {
+                val fs = serverRes.exceptionOrNull() as? FirebaseFirestoreException
+                if (fs?.code == FirebaseFirestoreException.Code.PERMISSION_DENIED) null
+                else runCatching { db.collection("admins").document(uid).get().await() }.getOrNull()
+            }
+            adminDoc != null && adminDoc.exists()
         } catch (e: CancellationException) {
             throw e
         } catch (_: Exception) {
@@ -306,6 +313,8 @@ class DeerScentsRepository(
             val isFrozen = snap.getBoolean("walletFrozen") ?: false
             val isRestricted = snap.getBoolean("accountRestricted") ?: false
             val vip = snap.getString("vipLevel") ?: "Bronze"
+            val maskedEmail = DeerCoinEconomyDefaults.maskEmail(snap.getString("email") ?: email)
+            val createdMs = snap.getTimestamp("createdAt")?.toDate()?.time ?: System.currentTimeMillis()
             runCatching {
                 db.collection("walletDirectory").document(uid).set(
                     mapOf(
@@ -315,6 +324,8 @@ class DeerScentsRepository(
                         "walletFrozen" to isFrozen,
                         "accountRestricted" to isRestricted,
                         "vipLevel" to vip,
+                        "maskedEmail" to maskedEmail.take(160),
+                        "createdAtMs" to createdMs,
                         "updatedAt" to FieldValue.serverTimestamp()
                     )
                 ).await()
@@ -387,6 +398,8 @@ class DeerScentsRepository(
     }
 
     companion object {
+        const val PRIMARY_ADMIN_EMAIL = "deerscents125@gmail.com"
+
         private data class AttachedPerfumeSeed(
             val docId: String,
             val name: String,

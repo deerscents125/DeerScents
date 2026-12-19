@@ -44,6 +44,7 @@ import com.example.data.model.CoinPurchaseRequest
 import com.example.data.model.CoinTransaction
 import com.example.data.model.CoinTransfer
 import com.example.data.model.DiscountCoupon
+import com.example.data.model.FraudAnomaly
 import com.example.data.model.GameConfig
 import com.example.data.model.GiftRedemption
 import com.example.data.model.LeaderboardEntry
@@ -84,7 +85,8 @@ private val ADMIN_SECTION_TITLES = listOf(
     "16. Security",
     "17. Coin Economy",
     "18. Transfers & Fraud",
-    "19. Rewards & VIP"
+    "19. Rewards & VIP",
+    "20. Coin Analytics"
 )
 
 @Composable
@@ -154,6 +156,7 @@ fun AdminDashboardScreen(
     onUpsertRewardItem: (String?, String, String, String, Long, Long, String, Long, Boolean) -> Unit = { _, _, _, _, _, _, _, _, _ -> },
     onUpsertCoupon: (String?, String, String, Long, Long, Long, Long, Boolean) -> Unit = { _, _, _, _, _, _, _, _ -> },
     onUpdateRewardRedemptionStatus: (String, String) -> Unit = { _, _ -> },
+    fraudAnomalies: List<FraudAnomaly> = emptyList(),
     modifier: Modifier = Modifier
 ) {
     BackHandler { onBack() }
@@ -253,7 +256,9 @@ fun AdminDashboardScreen(
                 users = users,
                 giftRedemptions = giftRedemptions,
                 totalTransfersCount = transfers.size,
-                pendingPurchaseCount = purchaseRequests.count { it.status == "pending_server_verification" },
+                pendingPurchaseCount = purchaseRequests.count {
+                    it.status == "pending_manual_approval" || it.status == "pending_server_verification"
+                },
                 pendingDisputesCount = disputes.count { it.status == "open" },
                 pendingRewardClaimsCount = rewardRedemptions.count { it.status == "pending" },
                 onSeedInitialCatalog = onSeedInitialCatalog,
@@ -297,7 +302,9 @@ fun AdminDashboardScreen(
             )
             7 -> AdminGamesConfigTab(
                 gameConfigs = gameConfigs,
-                onSaveGameConfig = onSaveGameConfig
+                onSaveGameConfig = onSaveGameConfig,
+                appSettings = appSettings,
+                onSaveAppSettings = onSaveAppSettings
             )
             8 -> AdminLevelsTournamentsSection(
                 tournaments = tournaments,
@@ -369,7 +376,12 @@ fun AdminDashboardScreen(
                 disputes = disputes,
                 onSaveAppSettings = onSaveAppSettings,
                 onReviewSuspiciousActivity = onReviewSuspiciousActivity,
-                onResolveDispute = onResolveDispute
+                onResolveDispute = onResolveDispute,
+                fraudAnomalies = fraudAnomalies,
+                users = users,
+                onFreezeUserWallet = { uid, freeze, reason ->
+                    onSetUserGovernance(uid, freeze, false, reason)
+                }
             )
             18 -> AdminRewardsVipTab(
                 appSettings = appSettings,
@@ -380,6 +392,19 @@ fun AdminDashboardScreen(
                 onUpsertRewardItem = onUpsertRewardItem,
                 onUpsertCoupon = onUpsertCoupon,
                 onUpdateRewardRedemptionStatus = onUpdateRewardRedemptionStatus
+            )
+            19 -> AdminCoinAnalyticsTab(
+                appSettings = appSettings,
+                users = users,
+                transfers = transfers,
+                purchaseRequests = purchaseRequests,
+                rewardRedemptions = rewardRedemptions,
+                selectedCustomerTxs = selectedCustomerTxs,
+                onInspectCustomerLedger = { uid ->
+                    selectedCustomerId = uid
+                    onSelectCustomerForLedger(uid)
+                    selectedTab = 9
+                }
             )
         }
     }

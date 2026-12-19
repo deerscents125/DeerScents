@@ -5,6 +5,8 @@ import com.example.data.model.StageCatalog
 import com.example.data.model.StageTier
 import com.example.ui.games.BubbleShooterLevelGenerator
 import com.example.ui.games.CarRacingLevelGenerator
+import com.example.ui.games.DeerArrowsEngine
+import com.example.ui.games.DeerLakeDuoEngine
 import com.example.ui.games.DeerRunLevelGenerator
 import com.example.ui.games.FruitSliceLevelGenerator
 import com.example.ui.games.LakeBridgeLevelGenerator
@@ -23,7 +25,7 @@ class StageCatalogTest {
     @Test
     fun allFeaturedGamesHave1000Stages() {
         val featured = ArcadeGameId.entries.filter { it.isFeaturedInArcade }
-        assertEquals(12, featured.size)
+        assertEquals(14, featured.size)
         featured.forEach { game ->
             assertEquals("${game.name} should have 1000 stages", 1000, game.totalStages)
         }
@@ -194,5 +196,31 @@ class StageCatalogTest {
         val vil2 = StageCatalog.getStageSpec(ArcadeGameId.ROYAL_VILLAGE, 2)
         assertEquals(RoyalVillageStageGenerator.generateStagePlan(vil1a), RoyalVillageStageGenerator.generateStagePlan(vil1b))
         assertNotEquals(RoyalVillageStageGenerator.generateStagePlan(vil1a), RoyalVillageStageGenerator.generateStagePlan(vil2))
+
+        // DEER ARROWS
+        val arr10a = StageCatalog.getStageSpec(ArcadeGameId.DEER_ARROWS, 10)
+        val arr10b = StageCatalog.getStageSpec(ArcadeGameId.DEER_ARROWS, 10)
+        val arr11 = StageCatalog.getStageSpec(ArcadeGameId.DEER_ARROWS, 11)
+        assertEquals(
+            DeerArrowsEngine.generateStage(10, arr10a.deterministicSeed),
+            DeerArrowsEngine.generateStage(10, arr10b.deterministicSeed)
+        )
+        assertNotEquals(
+            DeerArrowsEngine.generateStage(10, arr10a.deterministicSeed),
+            DeerArrowsEngine.generateStage(11, arr11.deterministicSeed)
+        )
+
+        // DEER LAKE DUO
+        val duo10a = StageCatalog.getStageSpec(ArcadeGameId.DEER_LAKE_DUO, 10)
+        val duo10b = StageCatalog.getStageSpec(ArcadeGameId.DEER_LAKE_DUO, 10)
+        val duo11 = StageCatalog.getStageSpec(ArcadeGameId.DEER_LAKE_DUO, 11)
+        assertEquals(
+            DeerLakeDuoEngine.generateStage(10, duo10a.deterministicSeed, duo10a.durationSec),
+            DeerLakeDuoEngine.generateStage(10, duo10b.deterministicSeed, duo10b.durationSec)
+        )
+        assertNotEquals(
+            DeerLakeDuoEngine.generateStage(10, duo10a.deterministicSeed, duo10a.durationSec),
+            DeerLakeDuoEngine.generateStage(11, duo11.deterministicSeed, duo11.durationSec)
+        )
     }
 }

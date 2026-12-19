@@ -13,28 +13,6 @@
       },
       "required": ["userId", "email", "createdAt"]
     },
-    "BootstrapStatus": {
-      "title": "BootstrapStatus",
-      "description": "Non-PII lock document indicating whether initial Super Admin ownership has been claimed",
-      "type": "object",
-      "properties": {
-        "claimed": { "type": "boolean" },
-        "updatedAt": { "type": "string", "format": "date-time" }
-      },
-      "required": ["claimed", "updatedAt"]
-    },
-    "SuperAdminRecord": {
-      "title": "SuperAdminRecord",
-      "description": "Immutable initial Super Admin ownership record without hardcoded credentials",
-      "type": "object",
-      "properties": {
-        "superAdminUid": { "type": "string" },
-        "email": { "type": "string" },
-        "roleLabel": { "type": "string" },
-        "createdAt": { "type": "string", "format": "date-time" }
-      },
-      "required": ["superAdminUid", "email", "roleLabel", "createdAt"]
-    },
     "WalletDirectoryEntry": {
       "title": "WalletDirectoryEntry",
       "description": "Non-PII wallet directory entry for P2P recipient lookup by userId or referralCode",
@@ -620,8 +598,6 @@
   },
   "firestore": {
     "/admins/{userId}": { "schema": { "$ref": "#/entities/AdminUser" }, "description": "Admin authorization documents" },
-    "/adminSecurity/bootstrap_status": { "schema": { "$ref": "#/entities/BootstrapStatus" }, "description": "Non-PII initial Super Admin claim status" },
-    "/adminSecurity/super_admin": { "schema": { "$ref": "#/entities/SuperAdminRecord" }, "description": "Immutable Super Admin record" },
     "/adminSecurity/owner_meta": { "schema": { "$ref": "#/entities/OwnerPinMeta" }, "description": "Owner PIN salt and rate-limiting metadata" },
     "/adminSessions/{userId}": { "schema": { "$ref": "#/entities/AdminSessionState" }, "description": "Unlocked owner admin sessions" },
     "/walletDirectory/{userId}": { "schema": { "$ref": "#/entities/WalletDirectoryEntry" }, "description": "Non-PII recipient lookup directory for user-to-user coin transfers" },
